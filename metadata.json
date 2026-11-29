@@ -1,0 +1,6 @@
+{
+  "name": "MolMetric",
+  "description": "High school chemistry practice and quiz app for molarity calculations, titration stoichiometry, and molarity-to-ppm/ppb conversions.",
+  "requestFramePermissions": [],
+  "majorCapabilities": []
+}
