@@ -1,16 +1,27 @@
 /**
  * Parses a student-entered numeric string into a finite number.
  * Supports decimals, commas, and scientific notation such as:
- * "1.5e-3", "1.5E-3", "1.5 * 10^-3", "1.5 x 10^-3", "1.5 × 10^-3".
+ * "1.5e-3", "1.5E-3", "1.5 * 10^-3", "1.5 x 10^-3", "1.5 × 10^-3", "10^6", "10^-4".
  */
 export function parseNumericInput(raw: string): number | null {
   const trimmed = raw.trim();
   if (!trimmed) return null;
 
   // Remove commas used as thousands separators
-  let normalized = trimmed.replace(/,/g, '');
+  const normalized = trimmed.replace(/,/g, '');
 
-  // Normalize multiplication scientific notation: e.g. "1.5 x 10^-3" or "1.5 * 10^(-3)"
+  // Bare power of 10: e.g. "10^6" or "10^-4" or "10^(-4)"
+  const barePowerMatch = normalized.match(/^10\s*\^\s*\(?([+-]?\d+)\)?$/);
+  if (barePowerMatch) {
+    const exponent = Number(barePowerMatch[1]);
+    if (Number.isFinite(exponent)) {
+      const value = Math.pow(10, exponent);
+      return Number.isFinite(value) ? value : null;
+    }
+    return null;
+  }
+
+  // Multiplication scientific notation: e.g. "1.5 x 10^-3" or "1.5 * 10^(-3)"
   const sciMatch = normalized.match(
     /^([+-]?\d*\.?\d+)\s*(?:x|×|\*)\s*10\s*\^\s*\(?([+-]?\d+)\)?$/i
   );
@@ -24,7 +35,7 @@ export function parseNumericInput(raw: string): number | null {
     return null;
   }
 
-  // Standard number or e-notation (rejects trailing junk like "12 M" unless pure number)
+  // Standard number or e-notation
   if (!/^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/.test(normalized)) {
     return null;
   }
@@ -35,7 +46,7 @@ export function parseNumericInput(raw: string): number | null {
 
 /**
  * Value-only answer evaluation ignoring significant figures.
- * Accepts answers within ±2.0% relative tolerance (or small absolute floor for near-zero values).
+ * Accepts answers within ±2.0% relative tolerance.
  */
 export function evaluateNumericAnswer(
   submitted: number,
@@ -52,7 +63,6 @@ export function evaluateNumericAnswer(
   const relDiff = absDiff / Math.abs(expected);
   const percentDiff = relDiff * 100;
 
-  // ±2% relative tolerance accounts for intermediate rounding regardless of sig figs
   const isCorrect = relDiff <= 0.02;
   return { isCorrect, percentDiff };
 }

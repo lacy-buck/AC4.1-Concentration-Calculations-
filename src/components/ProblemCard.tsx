@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   AlertCircle,
   ArrowRight,
@@ -7,44 +7,76 @@ import {
   ChevronUp,
   Lightbulb,
 } from 'lucide-react';
-import { ChemProblem } from '../types/chemistry';
+import { ChemProblem, TopicWorkState } from '../types/chemistry';
 import { evaluateNumericAnswer, parseNumericInput } from '../utils/numberParser';
+import {
+  createInitialWorkState,
+  evaluateTopicWork,
+  formatWorkSummary,
+} from '../utils/workEvaluation';
 import { ChemText } from './ChemText';
+import { MolarityApparatus } from './MolarityApparatus';
+import { MolarityWorkspace } from './MolarityWorkspace';
+import { PpmApparatus } from './PpmApparatus';
+import { PpmWorkedSteps } from './PpmWorkedSteps';
+import { PpmWorkspace } from './PpmWorkspace';
+import { TitrationApparatus } from './TitrationApparatus';
+import { TitrationWorkspace } from './TitrationWorkspace';
 
 interface ProblemCardProps {
   problem: ChemProblem;
+  hideWorkSpace?: boolean;
   onResultSubmitted?: (result: {
     isCorrect: boolean;
     userInput: string;
     parsedValue: number;
+    workSummary?: string;
+    workIsValid: boolean;
+    answerIsValid: boolean;
   }) => void;
   onNextProblem?: () => void;
 }
 
+const FINAL_UNIT_OPTIONS = ['M', 'g', 'mL', 'L', 'mol', 'ppm'];
+
 export const ProblemCard: React.FC<ProblemCardProps> = ({
   problem,
+  hideWorkSpace = false,
   onResultSubmitted,
   onNextProblem,
 }) => {
+  const showUnitScaffolding = problem.scaffolded || hideWorkSpace;
+
+  const [workState, setWorkState] = useState<TopicWorkState>(() =>
+    createInitialWorkState(problem)
+  );
   const [answerInput, setAnswerInput] = useState('');
+  const [answerUnit, setAnswerUnit] = useState(() =>
+    showUnitScaffolding ? problem.targetUnit : ''
+  );
   const [inputError, setInputError] = useState<string | null>(null);
   const [revealedHints, setRevealedHints] = useState(0);
   const [submission, setSubmission] = useState<{
     submittedValue: number;
+    submittedUnit: string;
     isCorrect: boolean;
+    workIsValid: boolean;
+    workFeedback?: string;
+    numericIsValid: boolean;
+    unitIsValid: boolean;
+    answerIsValid: boolean;
   } | null>(null);
   const [solutionOpen, setSolutionOpen] = useState(false);
 
-  const inputRef = useRef<HTMLInputElement>(null);
-
   useEffect(() => {
+    setWorkState(createInitialWorkState(problem));
     setAnswerInput('');
+    setAnswerUnit(problem.scaffolded || hideWorkSpace ? problem.targetUnit : '');
     setInputError(null);
     setRevealedHints(0);
     setSubmission(null);
     setSolutionOpen(false);
-    inputRef.current?.focus();
-  }, [problem.id]);
+  }, [problem, hideWorkSpace]);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -54,20 +86,61 @@ export const ProblemCard: React.FC<ProblemCardProps> = ({
       return;
     }
 
+    let workIsValid = true;
+    let workFeedback: string | undefined;
+    let workSummary: string | undefined;
+
+    if (!hideWorkSpace) {
+      const workEval = evaluateTopicWork(problem, workState);
+      if (!workEval.isComplete || workEval.validationError) {
+        setInputError(
+          workEval.validationError ?? 'Complete your work steps before checking.'
+        );
+        return;
+      }
+      workIsValid = workEval.isValid;
+      workFeedback = workEval.feedbackDetail;
+      workSummary = formatWorkSummary(problem, workState);
+    }
+
     const parsed = parseNumericInput(answerInput);
     if (parsed === null) {
-      setInputError('Enter a valid numeric value.');
+      setInputError('Enter a valid numeric value for your final answer.');
+      return;
+    }
+
+    if (!showUnitScaffolding && !answerUnit) {
+      setInputError('Select a unit for your final answer.');
       return;
     }
 
     setInputError(null);
-    const { isCorrect } = evaluateNumericAnswer(parsed, problem.exactAnswer);
-    setSubmission({ submittedValue: parsed, isCorrect });
+    const { isCorrect: numericIsValid } = evaluateNumericAnswer(
+      parsed,
+      problem.exactAnswer
+    );
+    const unitIsValid = showUnitScaffolding || answerUnit === problem.targetUnit;
+    const answerIsValid = numericIsValid && unitIsValid;
+    const overallCorrect = workIsValid && answerIsValid;
+
+    setSubmission({
+      submittedValue: parsed,
+      submittedUnit: showUnitScaffolding ? problem.targetUnit : answerUnit,
+      isCorrect: overallCorrect,
+      workIsValid,
+      workFeedback,
+      numericIsValid,
+      unitIsValid,
+      answerIsValid,
+    });
     setSolutionOpen(true);
     onResultSubmitted?.({
-      isCorrect,
-      userInput: answerInput.trim(),
+      isCorrect: overallCorrect,
+      userInput: `${answerInput.trim()} ${showUnitScaffolding ? problem.targetUnit : answerUnit}`.trim(),
       parsedValue: parsed,
+      workSummary,
+      workIsValid,
+      answerIsValid,
     });
   };
 
@@ -81,6 +154,45 @@ export const ProblemCard: React.FC<ProblemCardProps> = ({
     setSolutionOpen((prev) => !prev);
   };
 
+  const getFeedbackMessage = () => {
+    if (!submission) return { title: '', detail: '' };
+    if (submission.isCorrect) {
+      return {
+        title: 'Correct',
+        detail: hideWorkSpace
+          ? 'Your final answer is within tolerance.'
+          : 'Your steps, units, and final answer are all correct.',
+      };
+    }
+    if (!hideWorkSpace && !submission.workIsValid) {
+      return {
+        title: 'Check Your Work',
+        detail:
+          submission.workFeedback ??
+          'Review your step-by-step setup and the worked solution below.',
+      };
+    }
+    if (submission.numericIsValid && !submission.unitIsValid) {
+      return {
+        title: 'Check Answer Unit',
+        detail: `Your numeric value is right, but ${submission.submittedUnit} is not the correct unit for this question.`,
+      };
+    }
+    if (!hideWorkSpace && submission.workIsValid && !submission.numericIsValid) {
+      return {
+        title: 'Check Calculation',
+        detail:
+          'Your work steps are right, but your final numeric answer does not match.',
+      };
+    }
+    return {
+      title: 'Not quite',
+      detail: 'Review the worked solution below, then try another problem.',
+    };
+  };
+
+  const feedback = getFeedbackMessage();
+
   return (
     <article className="bg-white border border-slate-200 rounded-2xl p-6 sm:p-8 space-y-6">
       {/* Unboxed typographic metadata header */}
@@ -88,50 +200,51 @@ export const ProblemCard: React.FC<ProblemCardProps> = ({
         <div className="flex flex-wrap items-center gap-2 text-xs font-medium text-slate-500">
           <span className="text-sky-700 font-semibold">{problem.topicLabel}</span>
           <span aria-hidden="true">·</span>
-          <span>{problem.levelDetail}</span>
+          <span className="capitalize text-slate-700 font-semibold">{problem.tier}</span>
+          <span aria-hidden="true">·</span>
+          <span>{problem.focusLabel}</span>
           <span aria-hidden="true">·</span>
           <span>Value-only grading</span>
         </div>
         <span className="text-xs text-slate-500 font-mono tabular-nums">
-          Target: <ChemText text={problem.targetLabel} /> ({problem.targetUnit})
+          {showUnitScaffolding ? (
+            <>
+              Target: <ChemText text={problem.targetLabel} /> ({problem.targetUnit})
+            </>
+          ) : (
+            'Target: Solve for unknown'
+          )}
         </span>
       </div>
 
-      {/* Problem statement */}
+      {/* Problem statement + Apparatus Visual */}
       <div className="space-y-4">
         <h2 className="text-lg sm:text-xl font-semibold text-slate-900 leading-snug">
           <ChemText text={problem.prompt} />
         </h2>
 
-        {problem.equation && (
-          <div className="bg-slate-50 border border-slate-200 rounded-xl px-4 py-3">
-            <div className="text-xs font-medium text-slate-500 mb-1">
-              {problem.topic === 'titration'
-                ? 'Balanced Reaction Equation'
-                : 'Dissociation Equation'}
-            </div>
-            <div className="font-mono text-sm sm:text-base font-medium text-slate-900 overflow-x-auto">
-              <ChemText text={problem.equation} />
-            </div>
-          </div>
+        {problem.topic === 'molarity' && problem.molaritySpec && (
+          <MolarityApparatus
+            spec={problem.molaritySpec}
+            scaffolded={showUnitScaffolding}
+          />
         )}
 
-        {/* Given values grid */}
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-          {problem.givens.map((g) => (
-            <div
-              key={g.label}
-              className="bg-slate-50/70 border border-slate-200 rounded-xl px-4 py-2.5"
-            >
-              <div className="text-xs text-slate-500">
-                <ChemText text={g.label} />
-              </div>
-              <div className="font-mono tabular-nums text-sm font-semibold text-slate-900 mt-0.5">
-                <ChemText text={g.value} />
-              </div>
-            </div>
-          ))}
-        </div>
+        {problem.topic === 'titration' && problem.titrationSpec && (
+          <TitrationApparatus
+            equation={problem.equation}
+            spec={problem.titrationSpec}
+            scaffolded={showUnitScaffolding}
+          />
+        )}
+
+        {problem.topic === 'ppm' && problem.ppmSpec && (
+          <PpmApparatus
+            equation={problem.equation}
+            spec={problem.ppmSpec}
+            scaffolded={showUnitScaffolding}
+          />
+        )}
       </div>
 
       {/* Progressive hints */}
@@ -153,102 +266,185 @@ export const ProblemCard: React.FC<ProblemCardProps> = ({
         </div>
       )}
 
-      {/* Answer submission form */}
-      <form onSubmit={handleSubmit} className="space-y-3 pt-1">
-        <label
-          htmlFor={`answer-input-${problem.id}`}
-          className="block text-sm font-medium text-slate-700"
-        >
-          <ChemText text={problem.targetLabel} />
-        </label>
-
-        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
-          <div className="relative flex-1 flex items-center">
-            <input
-              ref={inputRef}
-              id={`answer-input-${problem.id}`}
-              type="text"
-              inputMode="decimal"
-              value={answerInput}
-              onChange={(e) => {
-                setAnswerInput(e.target.value);
-                if (inputError) setInputError(null);
-              }}
-              disabled={submission !== null}
-              placeholder="Enter answer"
-              className="w-full h-11 pl-4 pr-16 font-mono tabular-nums text-base text-slate-900 bg-white border border-slate-300 rounded-xl focus:outline-none focus:border-sky-600 focus:ring-2 focus:ring-sky-600/20 disabled:bg-slate-50 disabled:text-slate-600 transition-colors"
-            />
-            <span className="absolute right-4 font-mono text-sm font-semibold text-slate-500 select-none">
-              {problem.targetUnit}
-            </span>
+      {/* Topic-specific work & Answer submission form */}
+      <form onSubmit={handleSubmit} className="space-y-5 pt-1">
+        {hideWorkSpace ? (
+          <div className="bg-slate-50 border border-slate-200 rounded-xl px-4 py-3 text-xs sm:text-sm text-slate-700">
+            Work this problem out step by step on your own paper, then enter your final answer below.
           </div>
-
-          {submission === null ? (
-            <button
-              type="submit"
-              className="h-11 px-6 bg-sky-600 hover:bg-sky-700 text-white text-sm font-semibold rounded-xl whitespace-nowrap shrink-0 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-sky-600"
-            >
-              Check Answer
-            </button>
-          ) : (
-            onNextProblem && (
-              <button
-                type="button"
-                onClick={onNextProblem}
-                className="h-11 px-6 bg-slate-900 hover:bg-slate-800 text-white text-sm font-semibold rounded-xl whitespace-nowrap shrink-0 inline-flex items-center justify-center gap-2 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-slate-900"
-              >
-                <span>Next Problem</span>
-                <ArrowRight className="w-4 h-4" />
-              </button>
-            )
-          )}
-        </div>
-
-        <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-          <p className="text-xs text-slate-500">
-            Enter a numeric value (decimals or scientific notation). Significant figures are not penalized.
-          </p>
-
-          <div className="flex items-center gap-4">
-            {submission === null && revealedHints < problem.hints.length && (
-              <button
-                type="button"
-                onClick={handleRevealHint}
-                className="text-xs font-semibold text-amber-700 hover:text-amber-800 inline-flex items-center gap-1.5 whitespace-nowrap focus-visible:outline-none focus-visible:underline"
-              >
-                <Lightbulb className="w-3.5 h-3.5" />
-                <span>
-                  {revealedHints === 0
-                    ? 'Show Hint'
-                    : `Next Hint (${revealedHints}/${problem.hints.length})`}
-                </span>
-              </button>
+        ) : (
+          <>
+            {workState.topic === 'molarity' && problem.molaritySpec && (
+              <MolarityWorkspace
+                problemId={problem.id}
+                spec={problem.molaritySpec}
+                state={workState.data}
+                scaffolded={problem.scaffolded}
+                disabled={submission !== null}
+                onChange={(next) => {
+                  setWorkState({ topic: 'molarity', data: next });
+                  if (inputError) setInputError(null);
+                }}
+              />
             )}
 
-            <button
-              type="button"
-              onClick={handleRevealSolution}
-              className="text-xs font-semibold text-slate-600 hover:text-slate-900 inline-flex items-center gap-1 whitespace-nowrap focus-visible:outline-none focus-visible:underline"
-            >
-              <span>{solutionOpen ? 'Hide Solution' : 'Show Worked Solution'}</span>
-              {solutionOpen ? (
-                <ChevronUp className="w-3.5 h-3.5" />
-              ) : (
-                <ChevronDown className="w-3.5 h-3.5" />
-              )}
-            </button>
-          </div>
-        </div>
+            {workState.topic === 'titration' && problem.titrationSpec && (
+              <TitrationWorkspace
+                problemId={problem.id}
+                spec={problem.titrationSpec}
+                state={workState.data}
+                scaffolded={problem.scaffolded}
+                disabled={submission !== null}
+                onChange={(next) => {
+                  setWorkState({ topic: 'titration', data: next });
+                  if (inputError) setInputError(null);
+                }}
+              />
+            )}
 
-        {inputError && (
-          <div
-            role="alert"
-            className="flex items-center gap-2 text-sm text-red-700 bg-red-50 border border-red-200 rounded-xl px-4 py-2.5"
-          >
-            <AlertCircle className="w-4 h-4 shrink-0" />
-            <span>{inputError}</span>
-          </div>
+            {workState.topic === 'ppm' && problem.ppmSpec && (
+              <PpmWorkspace
+                problemId={problem.id}
+                spec={problem.ppmSpec}
+                state={workState.data}
+                scaffolded={problem.scaffolded}
+                disabled={submission !== null}
+                onChange={(next) => {
+                  setWorkState({ topic: 'ppm', data: next });
+                  if (inputError) setInputError(null);
+                }}
+              />
+            )}
+          </>
         )}
+
+        <div className="space-y-3 border-t border-slate-100 pt-4">
+          <label
+            htmlFor={`answer-input-${problem.id}`}
+            className="block text-sm font-medium text-slate-700"
+          >
+            {showUnitScaffolding ? (
+              <>
+                Final Answer: <ChemText text={problem.targetLabel} />
+              </>
+            ) : (
+              'Final Answer'
+            )}
+          </label>
+
+          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
+            <div className="flex-1 flex items-center gap-2">
+              <div className="relative flex-1 flex items-center">
+                <input
+                  id={`answer-input-${problem.id}`}
+                  type="text"
+                  inputMode="decimal"
+                  value={answerInput}
+                  onChange={(e) => {
+                    setAnswerInput(e.target.value);
+                    if (inputError) setInputError(null);
+                  }}
+                  disabled={submission !== null}
+                  placeholder="Enter answer"
+                  className={`w-full h-11 pl-4 font-mono tabular-nums text-base text-slate-900 bg-white border border-slate-300 rounded-xl focus:outline-none focus:border-sky-600 focus:ring-2 focus:ring-sky-600/20 disabled:bg-slate-50 disabled:text-slate-600 transition-colors ${
+                    showUnitScaffolding ? 'pr-16' : 'pr-4'
+                  }`}
+                />
+                {showUnitScaffolding && (
+                  <span className="absolute right-4 font-mono text-sm font-semibold text-slate-500 select-none">
+                    {problem.targetUnit}
+                  </span>
+                )}
+              </div>
+
+              {!showUnitScaffolding && (
+                <select
+                  aria-label="Final answer unit"
+                  value={answerUnit}
+                  disabled={submission !== null}
+                  onChange={(e) => {
+                    setAnswerUnit(e.target.value);
+                    if (inputError) setInputError(null);
+                  }}
+                  className="h-11 px-3 font-mono text-sm font-medium text-slate-800 bg-white border border-slate-300 rounded-xl focus:outline-none focus:border-sky-600 focus:ring-2 focus:ring-sky-600/20 disabled:bg-slate-50 disabled:text-slate-600"
+                >
+                  <option value="">Unit...</option>
+                  {FINAL_UNIT_OPTIONS.map((u) => (
+                    <option key={u} value={u}>
+                      {u}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </div>
+
+            {submission === null ? (
+              <button
+                type="submit"
+                className="h-11 px-6 bg-sky-600 hover:bg-sky-700 text-white text-sm font-semibold rounded-xl whitespace-nowrap shrink-0 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-sky-600"
+              >
+                Check Answer
+              </button>
+            ) : (
+              onNextProblem && (
+                <button
+                  type="button"
+                  onClick={onNextProblem}
+                  className="h-11 px-6 bg-slate-900 hover:bg-slate-800 text-white text-sm font-semibold rounded-xl whitespace-nowrap shrink-0 inline-flex items-center justify-center gap-2 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-slate-900"
+                >
+                  <span>Next Problem</span>
+                  <ArrowRight className="w-4 h-4" />
+                </button>
+              )
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+            <p className="text-xs text-slate-500">
+              Enter a numeric value (decimals or scientific notation). Significant figures are not penalized.
+            </p>
+
+            <div className="flex items-center gap-4">
+              {submission === null && revealedHints < problem.hints.length && (
+                <button
+                  type="button"
+                  onClick={handleRevealHint}
+                  className="text-xs font-semibold text-amber-700 hover:text-amber-800 inline-flex items-center gap-1.5 whitespace-nowrap focus-visible:outline-none focus-visible:underline"
+                >
+                  <Lightbulb className="w-3.5 h-3.5" />
+                  <span>
+                    {revealedHints === 0
+                      ? 'Show Hint'
+                      : `Next Hint (${revealedHints}/${problem.hints.length})`}
+                  </span>
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={handleRevealSolution}
+                className="text-xs font-semibold text-slate-600 hover:text-slate-900 inline-flex items-center gap-1 whitespace-nowrap focus-visible:outline-none focus-visible:underline"
+              >
+                <span>{solutionOpen ? 'Hide Solution' : 'Show Worked Solution'}</span>
+                {solutionOpen ? (
+                  <ChevronUp className="w-3.5 h-3.5" />
+                ) : (
+                  <ChevronDown className="w-3.5 h-3.5" />
+                )}
+              </button>
+            </div>
+          </div>
+
+          {inputError && (
+            <div
+              role="alert"
+              className="flex items-center gap-2 text-sm text-red-700 bg-red-50 border border-red-200 rounded-xl px-4 py-2.5"
+            >
+              <AlertCircle className="w-4 h-4 shrink-0" />
+              <span>{inputError}</span>
+            </div>
+          )}
+        </div>
       </form>
 
       {/* Dual-coded feedback banner */}
@@ -268,14 +464,8 @@ export const ProblemCard: React.FC<ProblemCardProps> = ({
               <AlertCircle className="w-5 h-5 text-red-600 shrink-0" />
             )}
             <div>
-              <span className="font-semibold text-sm">
-                {submission.isCorrect ? 'Correct' : 'Not quite'}
-              </span>
-              <span className="text-sm ml-2">
-                {submission.isCorrect
-                  ? 'Your value matches within tolerance.'
-                  : 'Review the worked solution below and try another problem.'}
-              </span>
+              <span className="font-semibold text-sm">{feedback.title}</span>
+              <span className="text-sm ml-2">{feedback.detail}</span>
             </div>
           </div>
 
@@ -296,6 +486,13 @@ export const ProblemCard: React.FC<ProblemCardProps> = ({
               Answer: <ChemText text={problem.finalFormatted} />
             </span>
           </div>
+
+          {problem.ppmSpec && (
+            <PpmWorkedSteps
+              spec={problem.ppmSpec}
+              title="Dimensional Analysis Setup (cancelled units struck through)"
+            />
+          )}
 
           <ol className="space-y-3">
             {problem.solutionSteps.map((step, idx) => (

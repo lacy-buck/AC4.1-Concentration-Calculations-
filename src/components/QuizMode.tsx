@@ -12,11 +12,12 @@ import {
 import {
   ChemProblem,
   CoreTopicId,
-  DifficultyFilter,
+  PracticeStats,
   QuizAttemptSummary,
   QuizConfig,
   QuizQuestionRecord,
   TopicId,
+  TopicWorkState,
 } from '../types/chemistry';
 import { generateQuizSet } from '../utils/chemistryEngine';
 import {
@@ -24,11 +25,24 @@ import {
   formatChemNumber,
   parseNumericInput,
 } from '../utils/numberParser';
+import {
+  createInitialWorkState,
+  evaluateTopicWork,
+  formatWorkSummary,
+  isTopicWorkFilled,
+} from '../utils/workEvaluation';
 import { ChemText } from './ChemText';
+import { MolarityApparatus } from './MolarityApparatus';
+import { MolarityWorkspace } from './MolarityWorkspace';
+import { PpmApparatus } from './PpmApparatus';
+import { PpmWorkedSteps } from './PpmWorkedSteps';
+import { PpmWorkspace } from './PpmWorkspace';
+import { TitrationApparatus } from './TitrationApparatus';
+import { TitrationWorkspace } from './TitrationWorkspace';
 
 interface QuizModeProps {
   initialTopic: TopicId;
-  initialDifficulty: DifficultyFilter;
+  stats: PracticeStats;
   onQuizCompleted: (summary: QuizAttemptSummary) => void;
   onOpenEngagement: () => void;
   onExitToPractice: () => void;
@@ -39,17 +53,12 @@ type QuizPhase = 'setup' | 'active' | 'summary';
 const TOPIC_OPTIONS: { id: TopicId; label: string }[] = [
   { id: 'molarity', label: 'Molarity' },
   { id: 'titration', label: 'Titration' },
-  { id: 'ppm-ppb', label: 'ppm & ppb' },
+  { id: 'ppm', label: 'ppm' },
   { id: 'all', label: 'All Topics' },
 ];
 
-const DIFFICULTY_OPTIONS: { id: DifficultyFilter; label: string }[] = [
-  { id: 'level1', label: 'Level 1' },
-  { id: 'level2', label: 'Level 2' },
-  { id: 'all', label: 'All Levels' },
-];
-
 const QUESTION_COUNTS: (5 | 10 | 15)[] = [5, 10, 15];
+const FINAL_UNIT_OPTIONS = ['M', 'g', 'mL', 'L', 'mol', 'ppm'];
 
 function formatTimer(seconds: number): string {
   const m = Math.floor(seconds / 60);
@@ -59,7 +68,7 @@ function formatTimer(seconds: number): string {
 
 export const QuizMode: React.FC<QuizModeProps> = ({
   initialTopic,
-  initialDifficulty,
+  stats,
   onQuizCompleted,
   onOpenEngagement,
   onExitToPractice,
@@ -68,13 +77,15 @@ export const QuizMode: React.FC<QuizModeProps> = ({
   const [config, setConfig] = useState<QuizConfig>({
     questionCount: 5,
     topic: initialTopic,
-    difficulty: initialDifficulty,
     timed: false,
     minutes: 10,
   });
 
   const [questions, setQuestions] = useState<ChemProblem[]>([]);
   const [answers, setAnswers] = useState<string[]>([]);
+  const [answerUnits, setAnswerUnits] = useState<string[]>([]);
+  const [workStates, setWorkStates] = useState<TopicWorkState[]>([]);
+  const [quizIsPaperOnly, setQuizIsPaperOnly] = useState(false);
   const [currentIndex, setCurrentIndex] = useState(0);
   const [secondsLeft, setSecondsLeft] = useState<number>(0);
   const [elapsedSeconds, setElapsedSeconds] = useState<number>(0);
@@ -84,18 +95,45 @@ export const QuizMode: React.FC<QuizModeProps> = ({
   const finalizeQuiz = (
     currentQuestions: ChemProblem[],
     currentAnswers: string[],
+    currentUnits: string[],
+    currentWorks: TopicWorkState[],
+    paperOnly: boolean,
     elapsed: number
   ) => {
     const evaluated: QuizQuestionRecord[] = currentQuestions.map((prob, idx) => {
       const raw = (currentAnswers[idx] ?? '').trim();
       const parsed = parseNumericInput(raw);
-      const isCorrect =
+      const numericIsValid =
         parsed !== null && evaluateNumericAnswer(parsed, prob.exactAnswer).isCorrect;
+      const showUnitScaffolding = prob.scaffolded || paperOnly;
+      const chosenUnit = showUnitScaffolding
+        ? prob.targetUnit
+        : currentUnits[idx] ?? '';
+      const unitIsValid = showUnitScaffolding || chosenUnit === prob.targetUnit;
+      const answerIsValid = numericIsValid && unitIsValid;
+
+      if (paperOnly) {
+        return {
+          problem: prob,
+          userInput: raw,
+          parsedValue: parsed,
+          isCorrect: answerIsValid,
+          answerIsValid,
+        };
+      }
+
+      const work = currentWorks[idx] ?? createInitialWorkState(prob);
+      const workEval = evaluateTopicWork(prob, work);
+      const isCorrect = workEval.isValid && answerIsValid;
+
       return {
         problem: prob,
-        userInput: raw,
+        userInput: `${raw} ${chosenUnit}`.trim(),
         parsedValue: parsed,
         isCorrect,
+        workSummary: formatWorkSummary(prob, work),
+        workIsValid: workEval.isValid,
+        answerIsValid,
       };
     });
 
@@ -139,14 +177,37 @@ export const QuizMode: React.FC<QuizModeProps> = ({
 
   useEffect(() => {
     if (phase === 'active' && config.timed && secondsLeft === 0 && questions.length > 0) {
-      finalizeQuiz(questions, answers, elapsedSeconds);
+      finalizeQuiz(
+        questions,
+        answers,
+        answerUnits,
+        workStates,
+        quizIsPaperOnly,
+        elapsedSeconds
+      );
     }
-  }, [phase, config.timed, secondsLeft, questions, answers, elapsedSeconds]);
+  }, [
+    phase,
+    config.timed,
+    secondsLeft,
+    questions,
+    answers,
+    answerUnits,
+    workStates,
+    quizIsPaperOnly,
+    elapsedSeconds,
+  ]);
 
   const startQuiz = () => {
-    const set = generateQuizSet(config.questionCount, config.topic, config.difficulty);
+    const set = generateQuizSet(config.questionCount, config.topic);
+    const paperOnly = config.topic === 'all';
+    setQuizIsPaperOnly(paperOnly);
     setQuestions(set);
     setAnswers(new Array(set.length).fill(''));
+    setAnswerUnits(
+      set.map((q) => (paperOnly || q.scaffolded ? q.targetUnit : ''))
+    );
+    setWorkStates(set.map((q) => createInitialWorkState(q)));
     setCurrentIndex(0);
     setElapsedSeconds(0);
     setSecondsLeft(config.minutes * 60);
@@ -161,20 +222,99 @@ export const QuizMode: React.FC<QuizModeProps> = ({
     });
   };
 
+  const handleAnswerUnitChange = (val: string) => {
+    setAnswerUnits((prev) => {
+      const next = [...prev];
+      next[currentIndex] = val;
+      return next;
+    });
+  };
+
+  const handleWorkChange = (nextWork: TopicWorkState) => {
+    setWorkStates((prev) => {
+      const next = [...prev];
+      next[currentIndex] = nextWork;
+      return next;
+    });
+  };
+
+  const isQuestionReady = (idx: number): boolean => {
+    const prob = questions[idx];
+    if (!prob) return false;
+    const ans = parseNumericInput(answers[idx] ?? '');
+    if (ans === null) return false;
+    if (quizIsPaperOnly) return true;
+    if (!prob.scaffolded && !(answerUnits[idx] ?? '')) return false;
+    const work = workStates[idx];
+    if (!work) return false;
+    return isTopicWorkFilled(prob, work);
+  };
+
   const toggleReviewExpand = (id: string) => {
     setExpandedReviewIds((prev) => ({ ...prev, [id]: !prev[id] }));
   };
 
+  const overallAccuracy =
+    stats.totalAttempted > 0
+      ? Math.round((stats.totalCorrect / stats.totalAttempted) * 100)
+      : null;
+
+  const engagementFooter = (
+    <section className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 flex flex-col md:flex-row md:items-center justify-between gap-4">
+      <div className="flex flex-wrap items-center gap-6">
+        <div>
+          <div className="text-xs font-semibold text-slate-900">
+            Engagement &amp; Practice Data
+          </div>
+          <div className="text-[11px] text-slate-500">
+            Session totals tracked automatically for your PDF report
+          </div>
+        </div>
+
+        <div className="flex items-center gap-5 border-l border-slate-200 pl-5">
+          <div>
+            <div className="text-[11px] text-slate-500">Practice Solved</div>
+            <div className="font-mono tabular-nums text-base font-semibold text-slate-900">
+              {stats.totalCorrect}/{stats.totalAttempted}
+            </div>
+          </div>
+          <div>
+            <div className="text-[11px] text-slate-500">Accuracy</div>
+            <div className="font-mono tabular-nums text-base font-semibold text-slate-900">
+              {overallAccuracy !== null ? `${overallAccuracy}%` : '—'}
+            </div>
+          </div>
+          <div>
+            <div className="text-[11px] text-slate-500">Streak</div>
+            <div className="font-mono tabular-nums text-base font-semibold text-sky-700">
+              {stats.currentStreak}
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <button
+        type="button"
+        onClick={onOpenEngagement}
+        className="text-xs font-semibold text-sky-700 hover:text-sky-800 hover:underline whitespace-nowrap self-start md:self-center"
+      >
+        Open Engagement Tab to download PDF →
+      </button>
+    </section>
+  );
+
   // SETUP SCREEN
   if (phase === 'setup') {
     return (
-      <main className="max-w-3xl mx-auto px-4 sm:px-6 py-10 space-y-6">
+      <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
         <div className="space-y-2">
           <h1 className="text-2xl sm:text-3xl font-bold text-slate-900 tracking-tight">
             Chemistry Self-Test Quiz
           </h1>
           <p className="text-sm sm:text-base text-slate-600">
-            Configure a quiz set without hints. All questions must be answered before submitting.
+            {config.topic === 'all'
+              ? 'Work out each mixed problem on your own paper and enter a final answer for every question before submitting.'
+              : 'Questions progress in difficulty across the quiz. Complete your work steps and final answer for every question before submitting.'}
           </p>
         </div>
 
@@ -237,32 +377,6 @@ export const QuizMode: React.FC<QuizModeProps> = ({
             </div>
           </div>
 
-          {/* Level selector */}
-          <div className="space-y-2.5">
-            <label className="block text-sm font-semibold text-slate-900">
-              Difficulty Level
-            </label>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              {DIFFICULTY_OPTIONS.map((opt) => {
-                const active = config.difficulty === opt.id;
-                return (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    onClick={() => setConfig((c) => ({ ...c, difficulty: opt.id }))}
-                    className={`h-11 px-3 rounded-xl border text-sm font-medium whitespace-nowrap transition-colors ${
-                      active
-                        ? 'bg-sky-50 border-sky-600 text-sky-900 font-semibold'
-                        : 'bg-white border-slate-200 text-slate-700 hover:border-slate-300'
-                    }`}
-                  >
-                    {opt.label}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
           {/* Timer option */}
           <div className="space-y-2.5 border-t border-slate-100 pt-5">
             <div className="flex flex-wrap items-center justify-between gap-3">
@@ -312,6 +426,8 @@ export const QuizMode: React.FC<QuizModeProps> = ({
             </button>
           </div>
         </section>
+
+        {engagementFooter}
       </main>
     );
   }
@@ -320,16 +436,23 @@ export const QuizMode: React.FC<QuizModeProps> = ({
   if (phase === 'active') {
     const currentProblem = questions[currentIndex];
     const currentInput = answers[currentIndex] ?? '';
-    const answeredCount = answers.filter((a) => a.trim() !== '').length;
-    const allAnswered = answeredCount === questions.length;
+    const currentUnit = answerUnits[currentIndex] ?? '';
+    const currentWork = workStates[currentIndex];
+    const showUnitScaffolding = currentProblem.scaffolded || quizIsPaperOnly;
+    const readyCount = questions.filter((_, idx) => isQuestionReady(idx)).length;
+    const allReady = readyCount === questions.length;
+    const currentWorkEval =
+      !quizIsPaperOnly && currentWork
+        ? evaluateTopicWork(currentProblem, currentWork)
+        : null;
 
     return (
-      <main className="max-w-4xl mx-auto px-4 sm:px-6 py-8 space-y-6">
+      <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
         {/* Quiz status bar */}
         <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 pb-4">
           <div className="space-y-1">
             <div className="text-xs font-medium text-slate-500">
-              Quiz Mode · {answeredCount} of {questions.length} answered
+              Quiz Mode · {readyCount} of {questions.length} completed
             </div>
             <h1 className="text-xl font-bold text-slate-900 font-mono tabular-nums">
               Question {currentIndex + 1} of {questions.length}
@@ -354,7 +477,7 @@ export const QuizMode: React.FC<QuizModeProps> = ({
         <div className="flex flex-wrap items-center gap-2">
           {questions.map((q, idx) => {
             const isCurrent = idx === currentIndex;
-            const hasAnswer = (answers[idx] ?? '').trim() !== '';
+            const ready = isQuestionReady(idx);
             return (
               <button
                 key={q.id}
@@ -363,7 +486,7 @@ export const QuizMode: React.FC<QuizModeProps> = ({
                 className={`w-9 h-9 rounded-lg font-mono tabular-nums text-xs font-semibold border transition-colors ${
                   isCurrent
                     ? 'bg-sky-600 border-sky-600 text-white'
-                    : hasAnswer
+                    : ready
                     ? 'bg-sky-50 border-sky-200 text-sky-900'
                     : 'bg-white border-slate-200 text-slate-600 hover:border-slate-300'
                 }`}
@@ -382,11 +505,21 @@ export const QuizMode: React.FC<QuizModeProps> = ({
                 {currentProblem.topicLabel}
               </span>
               <span aria-hidden="true">·</span>
-              <span>{currentProblem.levelDetail}</span>
+              <span className="capitalize text-slate-700 font-semibold">
+                {currentProblem.tier}
+              </span>
+              <span aria-hidden="true">·</span>
+              <span>{currentProblem.focusLabel}</span>
             </div>
             <span className="text-xs text-slate-500 font-mono tabular-nums">
-              Target: <ChemText text={currentProblem.targetLabel} /> (
-              {currentProblem.targetUnit})
+              {showUnitScaffolding ? (
+                <>
+                  Target: <ChemText text={currentProblem.targetLabel} /> (
+                  {currentProblem.targetUnit})
+                </>
+              ) : (
+                'Target: Solve for unknown'
+              )}
             </span>
           </div>
 
@@ -394,67 +527,142 @@ export const QuizMode: React.FC<QuizModeProps> = ({
             <ChemText text={currentProblem.prompt} />
           </h2>
 
-          {currentProblem.equation && (
-            <div className="bg-slate-50 border border-slate-200 rounded-xl px-4 py-3">
-              <div className="text-xs font-medium text-slate-500 mb-1">
-                {currentProblem.topic === 'titration'
-                  ? 'Balanced Reaction Equation'
-                  : 'Dissociation Equation'}
-              </div>
-              <div className="font-mono text-sm sm:text-base font-medium text-slate-900 overflow-x-auto">
-                <ChemText text={currentProblem.equation} />
-              </div>
-            </div>
+          {currentProblem.topic === 'molarity' && currentProblem.molaritySpec && (
+            <MolarityApparatus
+              spec={currentProblem.molaritySpec}
+              scaffolded={showUnitScaffolding}
+            />
           )}
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            {currentProblem.givens.map((g) => (
-              <div
-                key={g.label}
-                className="bg-slate-50/70 border border-slate-200 rounded-xl px-4 py-2.5"
-              >
-                <div className="text-xs text-slate-500">
-                  <ChemText text={g.label} />
-                </div>
-                <div className="font-mono tabular-nums text-sm font-semibold text-slate-900 mt-0.5">
-                  <ChemText text={g.value} />
-                </div>
-              </div>
-            ))}
-          </div>
+          {currentProblem.topic === 'titration' && currentProblem.titrationSpec && (
+            <TitrationApparatus
+              equation={currentProblem.equation}
+              spec={currentProblem.titrationSpec}
+              scaffolded={showUnitScaffolding}
+            />
+          )}
 
-          <div className="space-y-2 pt-2">
+          {currentProblem.topic === 'ppm' && currentProblem.ppmSpec && (
+            <PpmApparatus
+              equation={currentProblem.equation}
+              spec={currentProblem.ppmSpec}
+              scaffolded={showUnitScaffolding}
+            />
+          )}
+
+          {quizIsPaperOnly ? (
+            <div className="bg-slate-50 border border-slate-200 rounded-xl px-4 py-3 text-xs sm:text-sm text-slate-700">
+              Work this problem out step by step on your own paper, then enter your final answer below.
+            </div>
+          ) : (
+            currentWork && (
+              <>
+                {currentWork.topic === 'molarity' &&
+                  currentProblem.molaritySpec && (
+                    <MolarityWorkspace
+                      problemId={currentProblem.id}
+                      spec={currentProblem.molaritySpec}
+                      state={currentWork.data}
+                      scaffolded={currentProblem.scaffolded}
+                      onChange={(next) =>
+                        handleWorkChange({ topic: 'molarity', data: next })
+                      }
+                    />
+                  )}
+
+                {currentWork.topic === 'titration' &&
+                  currentProblem.titrationSpec && (
+                    <TitrationWorkspace
+                      problemId={currentProblem.id}
+                      spec={currentProblem.titrationSpec}
+                      state={currentWork.data}
+                      scaffolded={currentProblem.scaffolded}
+                      onChange={(next) =>
+                        handleWorkChange({ topic: 'titration', data: next })
+                      }
+                    />
+                  )}
+
+                {currentWork.topic === 'ppm' && currentProblem.ppmSpec && (
+                  <PpmWorkspace
+                    problemId={currentProblem.id}
+                    spec={currentProblem.ppmSpec}
+                    state={currentWork.data}
+                    scaffolded={currentProblem.scaffolded}
+                    onChange={(next) =>
+                      handleWorkChange({ topic: 'ppm', data: next })
+                    }
+                  />
+                )}
+              </>
+            )
+          )}
+
+          <div className="space-y-2 border-t border-slate-100 pt-4">
             <label
               htmlFor={`quiz-input-${currentProblem.id}`}
               className="block text-sm font-medium text-slate-700"
             >
-              <ChemText text={currentProblem.targetLabel} />
+              {showUnitScaffolding ? (
+                <>
+                  Final Answer: <ChemText text={currentProblem.targetLabel} />
+                </>
+              ) : (
+                'Final Answer'
+              )}
             </label>
-            <div className="relative flex items-center max-w-md">
-              <input
-                id={`quiz-input-${currentProblem.id}`}
-                type="text"
-                inputMode="decimal"
-                value={currentInput}
-                onChange={(e) => handleAnswerChange(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') {
-                    e.preventDefault();
-                    if (currentIndex < questions.length - 1) {
-                      setCurrentIndex((i) => i + 1);
+            <div className="flex items-center gap-2 max-w-md">
+              <div className="relative flex-1 flex items-center">
+                <input
+                  id={`quiz-input-${currentProblem.id}`}
+                  type="text"
+                  inputMode="decimal"
+                  value={currentInput}
+                  onChange={(e) => handleAnswerChange(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      if (currentIndex < questions.length - 1) {
+                        setCurrentIndex((i) => i + 1);
+                      }
                     }
-                  }
-                }}
-                placeholder="Enter answer"
-                className="w-full h-11 pl-4 pr-16 font-mono tabular-nums text-base text-slate-900 bg-white border border-slate-300 rounded-xl focus:outline-none focus:border-sky-600 focus:ring-2 focus:ring-sky-600/20"
-              />
-              <span className="absolute right-4 font-mono text-sm font-semibold text-slate-500">
-                {currentProblem.targetUnit}
-              </span>
+                  }}
+                  placeholder="Enter answer"
+                  className={`w-full h-11 pl-4 font-mono tabular-nums text-base text-slate-900 bg-white border border-slate-300 rounded-xl focus:outline-none focus:border-sky-600 focus:ring-2 focus:ring-sky-600/20 ${
+                    showUnitScaffolding ? 'pr-16' : 'pr-4'
+                  }`}
+                />
+                {showUnitScaffolding && (
+                  <span className="absolute right-4 font-mono text-sm font-semibold text-slate-500">
+                    {currentProblem.targetUnit}
+                  </span>
+                )}
+              </div>
+
+              {!showUnitScaffolding && (
+                <select
+                  aria-label="Final answer unit"
+                  value={currentUnit}
+                  onChange={(e) => handleAnswerUnitChange(e.target.value)}
+                  className="h-11 px-3 font-mono text-sm font-medium text-slate-800 bg-white border border-slate-300 rounded-xl focus:outline-none focus:border-sky-600 focus:ring-2 focus:ring-sky-600/20"
+                >
+                  <option value="">Unit...</option>
+                  {FINAL_UNIT_OPTIONS.map((u) => (
+                    <option key={u} value={u}>
+                      {u}
+                    </option>
+                  ))}
+                </select>
+              )}
             </div>
             <p className="text-xs text-slate-500">
               Enter a numeric value (decimals or scientific notation). Significant figures are ignored.
             </p>
+            {currentWorkEval?.validationError && currentInput.trim() !== '' && (
+              <p className="text-xs font-medium text-amber-700">
+                {currentWorkEval.validationError}
+              </p>
+            )}
           </div>
 
           {/* Footer controls */}
@@ -481,22 +689,35 @@ export const QuizMode: React.FC<QuizModeProps> = ({
                 </button>
               )}
 
-              {allAnswered ? (
+              {allReady ? (
                 <button
                   type="button"
-                  onClick={() => finalizeQuiz(questions, answers, elapsedSeconds)}
+                  onClick={() =>
+                    finalizeQuiz(
+                      questions,
+                      answers,
+                      answerUnits,
+                      workStates,
+                      quizIsPaperOnly,
+                      elapsedSeconds
+                    )
+                  }
                   className="h-10 px-5 bg-sky-600 hover:bg-sky-700 text-white text-sm font-semibold rounded-xl transition-colors"
                 >
                   Submit Quiz
                 </button>
               ) : (
                 <span className="text-xs font-medium text-slate-500 font-mono tabular-nums">
-                  Answer all {questions.length} questions to submit ({answeredCount}/{questions.length})
+                  {quizIsPaperOnly
+                    ? `Answer all ${questions.length} questions to submit (${readyCount}/${questions.length})`
+                    : `Complete work & answer on all ${questions.length} questions (${readyCount}/${questions.length})`}
                 </span>
               )}
             </div>
           </div>
         </article>
+
+        {engagementFooter}
       </main>
     );
   }
@@ -508,7 +729,7 @@ export const QuizMode: React.FC<QuizModeProps> = ({
   const topicBreakdown: Record<CoreTopicId, { total: number; correct: number }> = {
     molarity: { total: 0, correct: 0 },
     titration: { total: 0, correct: 0 },
-    'ppm-ppb': { total: 0, correct: 0 },
+    ppm: { total: 0, correct: 0 },
   };
   records.forEach((r) => {
     topicBreakdown[r.problem.topic].total += 1;
@@ -516,7 +737,7 @@ export const QuizMode: React.FC<QuizModeProps> = ({
   });
 
   return (
-    <main className="max-w-4xl mx-auto px-4 sm:px-6 py-8 space-y-6">
+    <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
       {/* Score Overview Card */}
       <section className="bg-white border border-slate-200 rounded-2xl p-6 sm:p-8 space-y-6">
         <div className="flex flex-wrap items-start justify-between gap-4 border-b border-slate-100 pb-6">
@@ -525,8 +746,13 @@ export const QuizMode: React.FC<QuizModeProps> = ({
               Quiz Complete · Time: {formatTimer(elapsedSeconds)}
             </div>
             <h1 className="text-2xl sm:text-3xl font-bold text-slate-900">
-              Score: <span className="font-mono tabular-nums">{totalCorrect} / {records.length}</span>{' '}
-              <span className="text-sky-700 font-mono tabular-nums">({pct}%)</span>
+              Score:{' '}
+              <span className="font-mono tabular-nums">
+                {totalCorrect} / {records.length}
+              </span>{' '}
+              <span className="text-sky-700 font-mono tabular-nums">
+                ({pct}%)
+              </span>
             </h1>
           </div>
 
@@ -561,7 +787,7 @@ export const QuizMode: React.FC<QuizModeProps> = ({
           {([
             { id: 'molarity', label: 'Molarity Calculations' },
             { id: 'titration', label: 'Titration Stoichiometry' },
-            { id: 'ppm-ppb', label: 'Ion ppm & ppb Conversions' },
+            { id: 'ppm', label: 'Ion ppm Conversions' },
           ] as { id: CoreTopicId; label: string }[]).map((item) => {
             const data = topicBreakdown[item.id];
             return (
@@ -603,7 +829,7 @@ export const QuizMode: React.FC<QuizModeProps> = ({
                     <span aria-hidden="true">·</span>
                     <span>{rec.problem.topicLabel}</span>
                     <span aria-hidden="true">·</span>
-                    <span>{rec.problem.levelDetail}</span>
+                    <span>{rec.problem.focusLabel}</span>
                   </div>
 
                   <div
@@ -626,16 +852,30 @@ export const QuizMode: React.FC<QuizModeProps> = ({
 
                 <div className="flex flex-wrap items-center justify-between gap-4 bg-slate-50 border border-slate-200 rounded-xl px-4 py-3 text-sm">
                   <div className="flex flex-wrap items-center gap-6">
+                    {rec.workSummary && (
+                      <div>
+                        <span className="text-xs text-slate-500 block">
+                          Work Steps
+                        </span>
+                        <span
+                          className={`font-semibold text-xs ${
+                            rec.workIsValid ? 'text-emerald-700' : 'text-red-700'
+                          }`}
+                        >
+                          {rec.workIsValid ? 'Valid Steps' : 'Needs Review'}
+                        </span>
+                      </div>
+                    )}
+
                     <div>
                       <span className="text-xs text-slate-500 block">
                         Your Answer
                       </span>
                       <span className="font-mono tabular-nums font-semibold text-slate-900">
-                        {rec.parsedValue !== null
-                          ? `${formatChemNumber(rec.parsedValue)} ${rec.problem.targetUnit}`
-                          : rec.userInput
-                          ? `"${rec.userInput}" (invalid)`
-                          : 'No answer'}
+                        {rec.userInput ||
+                          (rec.parsedValue !== null
+                            ? `${formatChemNumber(rec.parsedValue)} ${rec.problem.targetUnit}`
+                            : 'No answer')}
                       </span>
                     </div>
 
@@ -664,12 +904,29 @@ export const QuizMode: React.FC<QuizModeProps> = ({
                 </div>
 
                 {expanded && (
-                  <div className="bg-slate-50/70 border border-slate-200 rounded-xl p-4 space-y-2.5">
+                  <div className="bg-slate-50/70 border border-slate-200 rounded-xl p-4 space-y-3">
                     {rec.problem.equation && (
-                      <div className="font-mono text-xs sm:text-sm text-slate-900 pb-2 border-b border-slate-200">
+                      <div className="font-mono text-xs sm:text-sm text-slate-900 pb-2 border-b border-slate-200 whitespace-nowrap overflow-x-auto">
                         <ChemText text={rec.problem.equation} />
                       </div>
                     )}
+
+                    {rec.workSummary && (
+                      <div className="font-mono text-xs text-slate-700 bg-white border border-slate-200 rounded-lg px-3 py-2 overflow-x-auto">
+                        <span className="text-slate-500 font-sans font-medium mr-1.5">
+                          Your Work:
+                        </span>
+                        <ChemText text={rec.workSummary} />
+                      </div>
+                    )}
+
+                    {rec.problem.ppmSpec && (
+                      <PpmWorkedSteps
+                        spec={rec.problem.ppmSpec}
+                        title="Expected Dimensional Analysis"
+                      />
+                    )}
+
                     <ol className="space-y-2">
                       {rec.problem.solutionSteps.map((step, sIdx) => (
                         <li key={sIdx} className="space-y-1">
@@ -689,6 +946,8 @@ export const QuizMode: React.FC<QuizModeProps> = ({
           })}
         </div>
       </section>
+
+      {engagementFooter}
     </main>
   );
 };

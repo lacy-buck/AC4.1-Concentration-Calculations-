@@ -126,7 +126,7 @@ export function downloadEngagementPdf(payload: EngagementReportPayload): void {
   const topicMeta: { id: CoreTopicId; label: string }[] = [
     { id: 'molarity', label: 'Molarity Calculations' },
     { id: 'titration', label: 'Titration Stoichiometry' },
-    { id: 'ppm-ppb', label: 'Ion ppm & ppb Conversions' },
+    { id: 'ppm', label: 'Ion ppm Conversions' },
   ];
 
   doc.setFillColor(241, 245, 249);
@@ -180,9 +180,20 @@ export function downloadEngagementPdf(payload: EngagementReportPayload): void {
           contentWidth - 20
         ) as string[])
       : [];
+    const workText = rec.workSummary ? `Work: ${rec.workSummary}` : '';
+    const trackLines = workText
+      ? (doc.splitTextToSize(
+          toPdfSafeText(workText),
+          contentWidth - 20
+        ) as string[])
+      : [];
 
     const cardHeight =
-      36 + promptLines.length * 13 + (eqLines.length > 0 ? eqLines.length * 12 + 6 : 0) + 22;
+      36 +
+      promptLines.length * 13 +
+      (eqLines.length > 0 ? eqLines.length * 12 + 6 : 0) +
+      (trackLines.length > 0 ? trackLines.length * 12 + 6 : 0) +
+      22;
     ensureSpace(cardHeight + 10);
 
     doc.setDrawColor(226, 232, 240);
@@ -194,7 +205,7 @@ export function downloadEngagementPdf(payload: EngagementReportPayload): void {
     doc.setFontSize(9.5);
     doc.setTextColor(15, 23, 42);
     doc.text(
-      toPdfSafeText(`#${idx + 1} | ${rec.problem.topicLabel} | ${rec.problem.levelDetail}`),
+      toPdfSafeText(`#${idx + 1} | ${rec.problem.topicLabel} | ${rec.problem.focusLabel}`),
       margin + 10,
       y + 16
     );
@@ -223,6 +234,18 @@ export function downloadEngagementPdf(payload: EngagementReportPayload): void {
       doc.setFontSize(8.5);
       doc.setTextColor(71, 85, 105);
       eqLines.forEach((line) => {
+        doc.text(line, margin + 10, innerY);
+        innerY += 12;
+      });
+      innerY += 2;
+    }
+
+    if (trackLines.length > 0) {
+      innerY += 2;
+      doc.setFont('courier', 'normal');
+      doc.setFontSize(8.5);
+      doc.setTextColor(30, 41, 59);
+      trackLines.forEach((line) => {
         doc.text(line, margin + 10, innerY);
         innerY += 12;
       });

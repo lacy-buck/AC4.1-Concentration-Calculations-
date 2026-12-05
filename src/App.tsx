@@ -5,17 +5,17 @@ import { QuizMode } from './components/QuizMode';
 import { TopBar } from './components/TopBar';
 import {
   ChemProblem,
-  DifficultyFilter,
   PracticeAttemptRecord,
   PracticeStats,
+  PracticeTier,
   QuizAttemptSummary,
   TopicId,
 } from './types/chemistry';
-import { generateProblem } from './utils/chemistryEngine';
+import { generatePracticeSet } from './utils/chemistryEngine';
 
-const STATS_STORAGE_KEY = 'molmetric_practice_stats_v1';
-const HISTORY_STORAGE_KEY = 'molmetric_practice_history_v1';
-const QUIZ_HISTORY_KEY = 'molmetric_quiz_history_v1';
+const STATS_STORAGE_KEY = 'molmetric_practice_stats_v2';
+const HISTORY_STORAGE_KEY = 'molmetric_practice_history_v2';
+const QUIZ_HISTORY_KEY = 'molmetric_quiz_history_v2';
 const STUDENT_INFO_KEY = 'molmetric_student_info_v1';
 
 const DEFAULT_STATS: PracticeStats = {
@@ -26,7 +26,7 @@ const DEFAULT_STATS: PracticeStats = {
   byTopic: {
     molarity: { attempted: 0, correct: 0 },
     titration: { attempted: 0, correct: 0 },
-    'ppm-ppb': { attempted: 0, correct: 0 },
+    ppm: { attempted: 0, correct: 0 },
   },
 };
 
@@ -39,7 +39,7 @@ function loadInitialStats(): PracticeStats {
       typeof parsed.totalAttempted === 'number' &&
       parsed.byTopic?.molarity &&
       parsed.byTopic?.titration &&
-      parsed.byTopic?.['ppm-ppb']
+      parsed.byTopic?.ppm
     ) {
       return parsed;
     }
@@ -85,13 +85,21 @@ function loadStudentInfo(): { name: string; period: string } {
   }
 }
 
+function getSetKey(topic: TopicId, tier: PracticeTier): string {
+  return `${topic}:${tier}`;
+}
+
 export default function App() {
   const [mode, setMode] = useState<'practice' | 'engagement' | 'quiz'>('practice');
-  const [activeTopic, setActiveTopic] = useState<TopicId>('all');
-  const [difficulty, setDifficulty] = useState<DifficultyFilter>('all');
-  const [problem, setProblem] = useState<ChemProblem>(() =>
-    generateProblem('all', 'all')
-  );
+  const [activeTopic, setActiveTopic] = useState<TopicId>('molarity');
+  const [activeTier, setActiveTier] = useState<PracticeTier>('foundational');
+  const [practiceSets, setPracticeSets] = useState<Record<string, ChemProblem[]>>(() => ({
+    'molarity:foundational': generatePracticeSet('molarity', 'foundational'),
+  }));
+  const [problemIndices, setProblemIndices] = useState<Record<string, number>>({
+    'molarity:foundational': 0,
+  });
+  const [completedIds, setCompletedIds] = useState<Record<string, boolean>>({});
   const [stats, setStats] = useState<PracticeStats>(loadInitialStats);
   const [practiceHistory, setPracticeHistory] = useState<PracticeAttemptRecord[]>(
     loadInitialHistory
@@ -139,35 +147,94 @@ export default function App() {
     }
   }, [studentName, classPeriod]);
 
+  const currentKey = getSetKey(activeTopic, activeTier);
+  const currentSet = practiceSets[currentKey] ?? [];
+  const currentIndex = problemIndices[currentKey] ?? 0;
+  const currentProblem = currentSet[currentIndex];
+
+  const ensureSetExists = (topic: TopicId, tier: PracticeTier) => {
+    const key = getSetKey(topic, tier);
+    if (!practiceSets[key]) {
+      setPracticeSets((prev) => ({
+        ...prev,
+        [key]: generatePracticeSet(topic, tier),
+      }));
+      setProblemIndices((prev) => ({ ...prev, [key]: 0 }));
+    }
+  };
+
   const handleSelectTopic = (topic: TopicId) => {
     setActiveTopic(topic);
     setMode('practice');
-    setProblem(generateProblem(topic, difficulty));
+    ensureSetExists(topic, activeTier);
   };
 
-  const handleChangeDifficulty = (nextDifficulty: DifficultyFilter) => {
-    setDifficulty(nextDifficulty);
-    setProblem(generateProblem(activeTopic, nextDifficulty));
+  const handleSelectTier = (tier: PracticeTier) => {
+    setActiveTier(tier);
+    ensureSetExists(activeTopic, tier);
+  };
+
+  const handleSelectProblemIndex = (index: number) => {
+    setProblemIndices((prev) => ({ ...prev, [currentKey]: index }));
+  };
+
+  const handleNewPracticeSet = (topicOverride?: TopicId, tierOverride?: PracticeTier) => {
+    const t = topicOverride ?? activeTopic;
+    const tier = tierOverride ?? activeTier;
+    const key = getSetKey(t, tier);
+    const prevSet = practiceSets[key] ?? [];
+    const prevEquations = new Set<string>(
+      prevSet
+        .map((p) => p.equation)
+        .filter((eq): eq is string => Boolean(eq))
+    );
+    const nextSet = generatePracticeSet(t, tier, prevEquations);
+    setPracticeSets((prev) => ({ ...prev, [key]: nextSet }));
+    setProblemIndices((prev) => ({ ...prev, [key]: 0 }));
   };
 
   const handleNextProblem = () => {
-    setProblem(generateProblem(activeTopic, difficulty));
+    if (currentIndex < currentSet.length - 1) {
+      handleSelectProblemIndex(currentIndex + 1);
+      return;
+    }
+    if (activeTier === 'foundational') {
+      handleSelectTier('regular');
+      return;
+    }
+    if (activeTier === 'regular') {
+      handleSelectTier('challenging');
+      return;
+    }
+    handleNewPracticeSet();
   };
 
   const handleResultSubmitted = (result: {
     isCorrect: boolean;
     userInput: string;
     parsedValue: number;
+    workSummary?: string;
+    workIsValid: boolean;
+    answerIsValid: boolean;
   }) => {
-    const topicKey = problem.topic;
+    if (!currentProblem) return;
+    const topicKey = currentProblem.topic;
+
+    setCompletedIds((prev) => ({
+      ...prev,
+      [currentProblem.id]: result.isCorrect,
+    }));
 
     setPracticeHistory((prev) => [
       ...prev,
       {
-        problem,
+        problem: currentProblem,
         userInput: result.userInput,
         parsedValue: result.parsedValue,
         isCorrect: result.isCorrect,
+        workSummary: result.workSummary,
+        workIsValid: result.workIsValid,
+        answerIsValid: result.answerIsValid,
         answeredAt: new Date().toISOString(),
       },
     ]);
@@ -194,6 +261,7 @@ export default function App() {
   const handleResetStats = () => {
     setStats(DEFAULT_STATS);
     setPracticeHistory([]);
+    setCompletedIds({});
   };
 
   const handleQuizCompleted = (summary: QuizAttemptSummary) => {
@@ -216,10 +284,14 @@ export default function App() {
         {mode === 'practice' && (
           <PracticeWorkspace
             activeTopic={activeTopic}
-            difficulty={difficulty}
-            problem={problem}
+            activeTier={activeTier}
+            practiceSet={currentSet}
+            problemIndex={currentIndex}
+            completedIds={completedIds}
             stats={stats}
-            onChangeDifficulty={handleChangeDifficulty}
+            onSelectTier={handleSelectTier}
+            onSelectProblemIndex={handleSelectProblemIndex}
+            onNewPracticeSet={() => handleNewPracticeSet()}
             onNextProblem={handleNextProblem}
             onResultSubmitted={handleResultSubmitted}
             onResetStats={handleResetStats}
@@ -245,7 +317,7 @@ export default function App() {
         {mode === 'quiz' && (
           <QuizMode
             initialTopic={activeTopic}
-            initialDifficulty={difficulty}
+            stats={stats}
             onQuizCompleted={handleQuizCompleted}
             onOpenEngagement={() => setMode('engagement')}
             onExitToPractice={() => setMode('practice')}
@@ -254,7 +326,7 @@ export default function App() {
       </div>
 
       <footer className="border-t border-slate-200 bg-white mt-12">
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 py-4 flex flex-wrap items-center justify-between gap-3 text-xs text-slate-500">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4 flex flex-wrap items-center justify-between gap-3 text-xs text-slate-500">
           <span>MolMetric · High School Chemistry Practice</span>
           <span>Value-only grading (±2% rounding tolerance)</span>
         </div>

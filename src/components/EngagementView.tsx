@@ -72,7 +72,7 @@ export const EngagementView: React.FC<EngagementViewProps> = ({
   };
 
   return (
-    <main className="max-w-6xl mx-auto px-4 sm:px-6 py-8 space-y-8">
+    <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-8">
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 border-b border-slate-200 pb-6">
         <div className="space-y-1">
@@ -274,7 +274,7 @@ export const EngagementView: React.FC<EngagementViewProps> = ({
                         <span aria-hidden="true">·</span>
                         <span>{rec.problem.topicLabel}</span>
                         <span aria-hidden="true">·</span>
-                        <span>{rec.problem.levelDetail}</span>
+                        <span>{rec.problem.focusLabel}</span>
                       </div>
 
                       <div
@@ -294,6 +294,15 @@ export const EngagementView: React.FC<EngagementViewProps> = ({
                     <p className="text-xs sm:text-sm text-slate-800 leading-relaxed">
                       <ChemText text={rec.problem.prompt} />
                     </p>
+
+                    {rec.workSummary && (
+                      <div className="font-mono text-xs text-slate-700 bg-white border border-slate-200 rounded-lg px-3 py-2 overflow-x-auto">
+                        <span className="text-slate-500 font-sans font-medium mr-1.5">
+                          Work:
+                        </span>
+                        <ChemText text={rec.workSummary} />
+                      </div>
+                    )}
 
                     <div className="flex flex-wrap items-center gap-5 text-xs pt-1">
                       <div>
