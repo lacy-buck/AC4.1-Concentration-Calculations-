@@ -127,6 +127,7 @@ export function downloadEngagementPdf(payload: EngagementReportPayload): void {
     { id: 'molarity', label: 'Molarity Calculations' },
     { id: 'titration', label: 'Titration Stoichiometry' },
     { id: 'ppm', label: 'Ion ppm Conversions' },
+    { id: 'precipitation', label: 'Cation Removal & Precipitation' },
   ];
 
   doc.setFillColor(241, 245, 249);

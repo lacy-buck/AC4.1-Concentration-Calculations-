@@ -13,6 +13,7 @@ const TOPIC_LINKS: { id: TopicId; label: string }[] = [
   { id: 'molarity', label: 'Molarity' },
   { id: 'titration', label: 'Titration' },
   { id: 'ppm', label: 'ppm' },
+  { id: 'precipitation', label: 'Cation Removal' },
   { id: 'all', label: 'All Topics' },
 ];
 

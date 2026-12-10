@@ -45,9 +45,13 @@ const TOPIC_TITLES: Record<TopicId, { title: string; subtitle: string }> = {
     title: 'Ion ppm Conversions',
     subtitle: 'Start with molarity and use dimensional analysis to convert to parts per million (mg/L).',
   },
+  precipitation: {
+    title: 'Cation Removal & Precipitation',
+    subtitle: 'Write a balanced double replacement reaction to precipitate a cation, then solve for solid mass or solution volume.',
+  },
   all: {
     title: 'Mixed Solution Chemistry Practice',
-    subtitle: 'Mixed molarity, titration stoichiometry, and ion ppm problems to work out on your own paper.',
+    subtitle: 'Mixed molarity, titration stoichiometry, ion ppm, and cation removal problems to work out on your own paper.',
   },
 };
 
@@ -55,23 +59,24 @@ const TOPIC_LABELS: Record<CoreTopicId, string> = {
   molarity: 'Molarity',
   titration: 'Titration',
   ppm: 'ppm',
+  precipitation: 'Cation Removal',
 };
 
 const TIERS: { id: PracticeTier; label: string; description: string }[] = [
   {
     id: 'foundational',
     label: 'Foundational',
-    description: '3 guided problems with units pre-filled so you can focus on the setup.',
+    description: '3 guided problems with units pre-filled and step-by-step work boxes.',
   },
   {
     id: 'regular',
     label: 'Regular',
-    description: '3 standard problems — select units and substance labels yourself.',
+    description: '3 standard problems — work out on paper and enter your final answer with unit.',
   },
   {
     id: 'challenging',
     label: 'Challenging',
-    description: '3 advanced problems with buret readings, scientific notation, and no unit scaffolding.',
+    description: '3 advanced problems with buret readings and scientific notation — work out on paper and enter your final answer with unit.',
   },
 ];
 
@@ -249,9 +254,9 @@ export const PracticeWorkspace: React.FC<PracticeWorkspaceProps> = ({
             </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-            {(['molarity', 'titration', 'ppm'] as CoreTopicId[]).map((tid) => {
-              const row = stats.byTopic[tid];
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            {(['molarity', 'titration', 'ppm', 'precipitation'] as CoreTopicId[]).map((tid) => {
+              const row = stats.byTopic[tid] ?? { attempted: 0, correct: 0 };
               const pct =
                 row.attempted > 0
                   ? Math.round((row.correct / row.attempted) * 100)
@@ -295,6 +300,9 @@ export const PracticeWorkspace: React.FC<PracticeWorkspaceProps> = ({
             </li>
             <li>
               For ion ppm, start with molarity (mol/L) and use dimensional analysis with dissociation and ion molar mass (1 ppm = 1 mg/L).
+            </li>
+            <li>
+              For cation removal, balance the double replacement equation first, find cation moles, apply the mole ratio, then solve for g (n × MM) or mL (n / M).
             </li>
           </ul>
         </section>

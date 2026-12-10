@@ -1,5 +1,5 @@
-export type TopicId = 'molarity' | 'titration' | 'ppm' | 'all';
-export type CoreTopicId = 'molarity' | 'titration' | 'ppm';
+export type TopicId = 'molarity' | 'titration' | 'ppm' | 'precipitation' | 'all';
+export type CoreTopicId = 'molarity' | 'titration' | 'ppm' | 'precipitation';
 export type PracticeTier = 'foundational' | 'regular' | 'challenging';
 
 export interface ReagentInfo {
@@ -101,6 +101,44 @@ export interface PpmWorkSpec {
   workedSteps: ConversionStep[];
 }
 
+export type PrecipitationProblemKind = 'find_solid_mass' | 'find_solution_volume';
+
+export interface PrecipitationReagentOption {
+  formula: string;
+  name: string;
+  molarMass: number;
+  molarity?: number;
+  formsSolid: boolean;
+}
+
+export interface PrecipitationWorkSpec {
+  kind: PrecipitationProblemKind;
+  cationFormula: string;
+  cationName: string;
+  sourceSaltFormula: string;
+  reagentFormula: string;
+  reagentName: string;
+  reagentMolarMass: number;
+  reagentMolarity?: number;
+  precipitateFormula: string;
+  precipitateColor: string;
+  spectatorFormula: string;
+  sourceCoeff: number;
+  reagentCoeff: number;
+  precipCoeff: number;
+  spectatorCoeff: number;
+  productFormulaOptions: string[];
+  availableReagents: PrecipitationReagentOption[];
+  cationM: number;
+  solutionVolMl: number;
+  solutionVolL: number;
+  expectedCationMoles: number;
+  expectedReagentMoles: number;
+  expectedReagentL?: number;
+  expectedReagentMl?: number;
+  expectedSolidMassG?: number;
+}
+
 export interface MolarityWorkState {
   moles: string;
   molesUnit: string;
@@ -143,10 +181,42 @@ export interface PpmWorkState {
   steps: ConversionStep[];
 }
 
+export interface PrecipitationWorkState {
+  eqSourceCoeff: string;
+  eqReagentCoeff: string;
+  eqProd1Coeff: string;
+  eqProd1Formula: string;
+  eqProd1State: string;
+  eqProd2Coeff: string;
+  eqProd2Formula: string;
+  eqProd2State: string;
+  cationM: string;
+  cationMUnit: string;
+  solutionVolL: string;
+  solutionVolUnit: string;
+  cationMoles: string;
+  cationMolesUnit: string;
+  ratioCationMoles: string;
+  ratioCationMolesUnit: string;
+  ratioReagentCoeff: string;
+  ratioTopUnit: string;
+  ratioSourceCoeff: string;
+  ratioBottomUnit: string;
+  reagentMoles: string;
+  reagentMolesUnit: string;
+  calcTop: string;
+  calcTopUnit: string;
+  calcBottom: string;
+  calcBottomUnit: string;
+  reagentVolL: string;
+  reagentVolUnit: string;
+}
+
 export type TopicWorkState =
   | { topic: 'molarity'; data: MolarityWorkState }
   | { topic: 'titration'; data: TitrationWorkState }
-  | { topic: 'ppm'; data: PpmWorkState };
+  | { topic: 'ppm'; data: PpmWorkState }
+  | { topic: 'precipitation'; data: PrecipitationWorkState };
 
 export interface ChemProblem {
   id: string;
@@ -166,6 +236,7 @@ export interface ChemProblem {
   molaritySpec?: MolarityWorkSpec;
   titrationSpec?: TitrationWorkSpec;
   ppmSpec?: PpmWorkSpec;
+  precipitationSpec?: PrecipitationWorkSpec;
   finalFormatted: string;
   reagentsUsed: ReagentInfo[];
 }

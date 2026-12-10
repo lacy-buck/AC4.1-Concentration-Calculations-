@@ -2,6 +2,8 @@ import {
   ChemProblem,
   CoreTopicId,
   PracticeTier,
+  PrecipitationProblemKind,
+  PrecipitationReagentOption,
   ReagentInfo,
   StartingUnitOption,
   TopicId,
@@ -1034,6 +1036,674 @@ function generatePpmProblem(
   };
 }
 
+interface PrecipitationReactionSpec {
+  id: string;
+  cationFormula: string;
+  cationName: string;
+  sourceSaltFormula: string;
+  reagentFormula: string;
+  reagentName: string;
+  reagentMolarMass: number;
+  precipitateFormula: string;
+  precipitateColor: string;
+  spectatorFormula: string;
+  sourceCoeff: number;
+  reagentCoeff: number;
+  precipCoeff: number;
+  spectatorCoeff: number;
+  equation: string;
+  productFormulaOptions: string[];
+  distractors: { formula: string; name: string; molarMass: number }[];
+  ratioLabel: string;
+  tier: 'simple' | 'multi';
+}
+
+const PRECIPITATION_REACTIONS: PrecipitationReactionSpec[] = [
+  // Only 2 1:1 equations
+  {
+    id: 'ag_agcl',
+    cationFormula: 'Ag^+',
+    cationName: 'silver',
+    sourceSaltFormula: 'AgNO3',
+    reagentFormula: 'NaCl',
+    reagentName: 'sodium chloride',
+    reagentMolarMass: 58.44,
+    precipitateFormula: 'AgCl',
+    precipitateColor: '#E2E8F0',
+    spectatorFormula: 'NaNO3',
+    sourceCoeff: 1,
+    reagentCoeff: 1,
+    precipCoeff: 1,
+    spectatorCoeff: 1,
+    equation: 'AgNO3(aq) + NaCl(aq) -> AgCl(s) + NaNO3(aq)',
+    productFormulaOptions: ['AgCl', 'NaNO3', 'AgCl2', 'Na(NO3)2'],
+    distractors: [
+      { formula: 'NaNO3', name: 'sodium nitrate', molarMass: 84.99 },
+      { formula: 'KNO3', name: 'potassium nitrate', molarMass: 101.1 },
+    ],
+    ratioLabel: '1:1 Precipitation',
+    tier: 'simple',
+  },
+  {
+    id: 'ba_baso4',
+    cationFormula: 'Ba^2+',
+    cationName: 'barium',
+    sourceSaltFormula: 'BaCl2',
+    reagentFormula: 'Na2SO4',
+    reagentName: 'sodium sulfate',
+    reagentMolarMass: 142.04,
+    precipitateFormula: 'BaSO4',
+    precipitateColor: '#E2E8F0',
+    spectatorFormula: 'NaCl',
+    sourceCoeff: 1,
+    reagentCoeff: 1,
+    precipCoeff: 1,
+    spectatorCoeff: 2,
+    equation: 'BaCl2(aq) + Na2SO4(aq) -> BaSO4(s) + 2 NaCl(aq)',
+    productFormulaOptions: ['BaSO4', 'NaCl', 'Ba2SO4', 'NaCl2'],
+    distractors: [
+      { formula: 'NaNO3', name: 'sodium nitrate', molarMass: 84.99 },
+      { formula: 'KCl', name: 'potassium chloride', molarMass: 74.55 },
+    ],
+    ratioLabel: '1:1 Precipitation',
+    tier: 'simple',
+  },
+  // Non-1:1 reactions
+  {
+    id: 'pb_pbi2',
+    cationFormula: 'Pb^2+',
+    cationName: 'lead(II)',
+    sourceSaltFormula: 'Pb(NO3)2',
+    reagentFormula: 'KI',
+    reagentName: 'potassium iodide',
+    reagentMolarMass: 166.0,
+    precipitateFormula: 'PbI2',
+    precipitateColor: '#FACC15',
+    spectatorFormula: 'KNO3',
+    sourceCoeff: 1,
+    reagentCoeff: 2,
+    precipCoeff: 1,
+    spectatorCoeff: 2,
+    equation: 'Pb(NO3)2(aq) + 2 KI(aq) -> PbI2(s) + 2 KNO3(aq)',
+    productFormulaOptions: ['PbI2', 'KNO3', 'PbI', 'K(NO3)2'],
+    distractors: [
+      { formula: 'NaNO3', name: 'sodium nitrate', molarMass: 84.99 },
+      { formula: 'KNO3', name: 'potassium nitrate', molarMass: 101.1 },
+    ],
+    ratioLabel: '1:2 Precipitation',
+    tier: 'multi',
+  },
+  {
+    id: 'ag_ag2co3',
+    cationFormula: 'Ag^+',
+    cationName: 'silver',
+    sourceSaltFormula: 'AgNO3',
+    reagentFormula: 'Na2CO3',
+    reagentName: 'sodium carbonate',
+    reagentMolarMass: 105.99,
+    precipitateFormula: 'Ag2CO3',
+    precipitateColor: '#FDE68A',
+    spectatorFormula: 'NaNO3',
+    sourceCoeff: 2,
+    reagentCoeff: 1,
+    precipCoeff: 1,
+    spectatorCoeff: 2,
+    equation: '2 AgNO3(aq) + Na2CO3(aq) -> Ag2CO3(s) + 2 NaNO3(aq)',
+    productFormulaOptions: ['Ag2CO3', 'NaNO3', 'AgCO3', 'Na2NO3'],
+    distractors: [
+      { formula: 'NaNO3', name: 'sodium nitrate', molarMass: 84.99 },
+      { formula: 'KNO3', name: 'potassium nitrate', molarMass: 101.1 },
+    ],
+    ratioLabel: '2:1 Precipitation',
+    tier: 'multi',
+  },
+  {
+    id: 'ag_ag2cro4',
+    cationFormula: 'Ag^+',
+    cationName: 'silver',
+    sourceSaltFormula: 'AgNO3',
+    reagentFormula: 'K2CrO4',
+    reagentName: 'potassium chromate',
+    reagentMolarMass: 194.19,
+    precipitateFormula: 'Ag2CrO4',
+    precipitateColor: '#DC2626',
+    spectatorFormula: 'KNO3',
+    sourceCoeff: 2,
+    reagentCoeff: 1,
+    precipCoeff: 1,
+    spectatorCoeff: 2,
+    equation: '2 AgNO3(aq) + K2CrO4(aq) -> Ag2CrO4(s) + 2 KNO3(aq)',
+    productFormulaOptions: ['Ag2CrO4', 'KNO3', 'AgCrO4', 'K2NO3'],
+    distractors: [
+      { formula: 'NaNO3', name: 'sodium nitrate', molarMass: 84.99 },
+      { formula: 'KNO3', name: 'potassium nitrate', molarMass: 101.1 },
+    ],
+    ratioLabel: '2:1 Precipitation',
+    tier: 'multi',
+  },
+  {
+    id: 'cu_cuoh2',
+    cationFormula: 'Cu^2+',
+    cationName: 'copper(II)',
+    sourceSaltFormula: 'CuSO4',
+    reagentFormula: 'NaOH',
+    reagentName: 'sodium hydroxide',
+    reagentMolarMass: 40.0,
+    precipitateFormula: 'Cu(OH)2',
+    precipitateColor: '#0EA5E9',
+    spectatorFormula: 'Na2SO4',
+    sourceCoeff: 1,
+    reagentCoeff: 2,
+    precipCoeff: 1,
+    spectatorCoeff: 1,
+    equation: 'CuSO4(aq) + 2 NaOH(aq) -> Cu(OH)2(s) + Na2SO4(aq)',
+    productFormulaOptions: ['Cu(OH)2', 'Na2SO4', 'CuOH', 'NaSO4'],
+    distractors: [
+      { formula: 'NaNO3', name: 'sodium nitrate', molarMass: 84.99 },
+      { formula: 'NaCl', name: 'sodium chloride', molarMass: 58.44 },
+    ],
+    ratioLabel: '1:2 Precipitation',
+    tier: 'multi',
+  },
+  {
+    id: 'fe_feoh3',
+    cationFormula: 'Fe^3+',
+    cationName: 'iron(III)',
+    sourceSaltFormula: 'FeCl3',
+    reagentFormula: 'NaOH',
+    reagentName: 'sodium hydroxide',
+    reagentMolarMass: 40.0,
+    precipitateFormula: 'Fe(OH)3',
+    precipitateColor: '#B45309',
+    spectatorFormula: 'NaCl',
+    sourceCoeff: 1,
+    reagentCoeff: 3,
+    precipCoeff: 1,
+    spectatorCoeff: 3,
+    equation: 'FeCl3(aq) + 3 NaOH(aq) -> Fe(OH)3(s) + 3 NaCl(aq)',
+    productFormulaOptions: ['Fe(OH)3', 'NaCl', 'Fe(OH)2', 'NaCl3'],
+    distractors: [
+      { formula: 'NaNO3', name: 'sodium nitrate', molarMass: 84.99 },
+      { formula: 'NaCl', name: 'sodium chloride', molarMass: 58.44 },
+    ],
+    ratioLabel: '1:3 Precipitation',
+    tier: 'multi',
+  },
+  {
+    id: 'al_aloh3',
+    cationFormula: 'Al^3+',
+    cationName: 'aluminum',
+    sourceSaltFormula: 'Al(NO3)3',
+    reagentFormula: 'KOH',
+    reagentName: 'potassium hydroxide',
+    reagentMolarMass: 56.11,
+    precipitateFormula: 'Al(OH)3',
+    precipitateColor: '#E2E8F0',
+    spectatorFormula: 'KNO3',
+    sourceCoeff: 1,
+    reagentCoeff: 3,
+    precipCoeff: 1,
+    spectatorCoeff: 3,
+    equation: 'Al(NO3)3(aq) + 3 KOH(aq) -> Al(OH)3(s) + 3 KNO3(aq)',
+    productFormulaOptions: ['Al(OH)3', 'KNO3', 'AlOH', 'K(NO3)3'],
+    distractors: [
+      { formula: 'NaNO3', name: 'sodium nitrate', molarMass: 84.99 },
+      { formula: 'KCl', name: 'potassium chloride', molarMass: 74.55 },
+    ],
+    ratioLabel: '1:3 Precipitation',
+    tier: 'multi',
+  },
+  {
+    id: 'ca_ca3po4_2',
+    cationFormula: 'Ca^2+',
+    cationName: 'calcium',
+    sourceSaltFormula: 'CaCl2',
+    reagentFormula: 'Na3PO4',
+    reagentName: 'sodium phosphate',
+    reagentMolarMass: 163.94,
+    precipitateFormula: 'Ca3(PO4)2',
+    precipitateColor: '#E2E8F0',
+    spectatorFormula: 'NaCl',
+    sourceCoeff: 3,
+    reagentCoeff: 2,
+    precipCoeff: 1,
+    spectatorCoeff: 6,
+    equation: '3 CaCl2(aq) + 2 Na3PO4(aq) -> Ca3(PO4)2(s) + 6 NaCl(aq)',
+    productFormulaOptions: ['Ca3(PO4)2', 'NaCl', 'CaPO4', 'Na3Cl2'],
+    distractors: [
+      { formula: 'NaNO3', name: 'sodium nitrate', molarMass: 84.99 },
+      { formula: 'NaCl', name: 'sodium chloride', molarMass: 58.44 },
+    ],
+    ratioLabel: '3:2 Precipitation',
+    tier: 'multi',
+  },
+  {
+    id: 'mg_mg3po4_2',
+    cationFormula: 'Mg^2+',
+    cationName: 'magnesium',
+    sourceSaltFormula: 'MgCl2',
+    reagentFormula: 'K3PO4',
+    reagentName: 'potassium phosphate',
+    reagentMolarMass: 212.27,
+    precipitateFormula: 'Mg3(PO4)2',
+    precipitateColor: '#E2E8F0',
+    spectatorFormula: 'KCl',
+    sourceCoeff: 3,
+    reagentCoeff: 2,
+    precipCoeff: 1,
+    spectatorCoeff: 6,
+    equation: '3 MgCl2(aq) + 2 K3PO4(aq) -> Mg3(PO4)2(s) + 6 KCl(aq)',
+    productFormulaOptions: ['Mg3(PO4)2', 'KCl', 'MgPO4', 'K3Cl2'],
+    distractors: [
+      { formula: 'NaNO3', name: 'sodium nitrate', molarMass: 84.99 },
+      { formula: 'KCl', name: 'potassium chloride', molarMass: 74.55 },
+    ],
+    ratioLabel: '3:2 Precipitation',
+    tier: 'multi',
+  },
+  {
+    id: 'zn_zn3po4_2',
+    cationFormula: 'Zn^2+',
+    cationName: 'zinc',
+    sourceSaltFormula: 'Zn(NO3)2',
+    reagentFormula: 'Na3PO4',
+    reagentName: 'sodium phosphate',
+    reagentMolarMass: 163.94,
+    precipitateFormula: 'Zn3(PO4)2',
+    precipitateColor: '#E2E8F0',
+    spectatorFormula: 'NaNO3',
+    sourceCoeff: 3,
+    reagentCoeff: 2,
+    precipCoeff: 1,
+    spectatorCoeff: 6,
+    equation: '3 Zn(NO3)2(aq) + 2 Na3PO4(aq) -> Zn3(PO4)2(s) + 6 NaNO3(aq)',
+    productFormulaOptions: ['Zn3(PO4)2', 'NaNO3', 'ZnPO4', 'Na3(NO3)2'],
+    distractors: [
+      { formula: 'NaNO3', name: 'sodium nitrate', molarMass: 84.99 },
+      { formula: 'NaCl', name: 'sodium chloride', molarMass: 58.44 },
+    ],
+    ratioLabel: '3:2 Precipitation',
+    tier: 'multi',
+  },
+  {
+    id: 'ni_nioh2',
+    cationFormula: 'Ni^2+',
+    cationName: 'nickel(II)',
+    sourceSaltFormula: 'NiCl2',
+    reagentFormula: 'KOH',
+    reagentName: 'potassium hydroxide',
+    reagentMolarMass: 56.11,
+    precipitateFormula: 'Ni(OH)2',
+    precipitateColor: '#10B981',
+    spectatorFormula: 'KCl',
+    sourceCoeff: 1,
+    reagentCoeff: 2,
+    precipCoeff: 1,
+    spectatorCoeff: 2,
+    equation: 'NiCl2(aq) + 2 KOH(aq) -> Ni(OH)2(s) + 2 KCl(aq)',
+    productFormulaOptions: ['Ni(OH)2', 'KCl', 'NiOH', 'KCl2'],
+    distractors: [
+      { formula: 'NaNO3', name: 'sodium nitrate', molarMass: 84.99 },
+      { formula: 'KCl', name: 'potassium chloride', molarMass: 74.55 },
+    ],
+    ratioLabel: '1:2 Precipitation',
+    tier: 'multi',
+  },
+  {
+    id: 'ca_caf2',
+    cationFormula: 'Ca^2+',
+    cationName: 'calcium',
+    sourceSaltFormula: 'Ca(NO3)2',
+    reagentFormula: 'NaF',
+    reagentName: 'sodium fluoride',
+    reagentMolarMass: 41.99,
+    precipitateFormula: 'CaF2',
+    precipitateColor: '#E2E8F0',
+    spectatorFormula: 'NaNO3',
+    sourceCoeff: 1,
+    reagentCoeff: 2,
+    precipCoeff: 1,
+    spectatorCoeff: 2,
+    equation: 'Ca(NO3)2(aq) + 2 NaF(aq) -> CaF2(s) + 2 NaNO3(aq)',
+    productFormulaOptions: ['CaF2', 'NaNO3', 'CaF', 'Na(NO3)2'],
+    distractors: [
+      { formula: 'NaNO3', name: 'sodium nitrate', molarMass: 84.99 },
+      { formula: 'KCl', name: 'potassium chloride', molarMass: 74.55 },
+    ],
+    ratioLabel: '1:2 Precipitation',
+    tier: 'multi',
+  },
+  {
+    id: 'pb_pbcl2',
+    cationFormula: 'Pb^2+',
+    cationName: 'lead(II)',
+    sourceSaltFormula: 'Pb(NO3)2',
+    reagentFormula: 'NaCl',
+    reagentName: 'sodium chloride',
+    reagentMolarMass: 58.44,
+    precipitateFormula: 'PbCl2',
+    precipitateColor: '#E2E8F0',
+    spectatorFormula: 'NaNO3',
+    sourceCoeff: 1,
+    reagentCoeff: 2,
+    precipCoeff: 1,
+    spectatorCoeff: 2,
+    equation: 'Pb(NO3)2(aq) + 2 NaCl(aq) -> PbCl2(s) + 2 NaNO3(aq)',
+    productFormulaOptions: ['PbCl2', 'NaNO3', 'PbCl', 'Na(NO3)2'],
+    distractors: [
+      { formula: 'NaNO3', name: 'sodium nitrate', molarMass: 84.99 },
+      { formula: 'KNO3', name: 'potassium nitrate', molarMass: 101.1 },
+    ],
+    ratioLabel: '1:2 Precipitation',
+    tier: 'multi',
+  },
+  {
+    id: 'ag_ag2s',
+    cationFormula: 'Ag^+',
+    cationName: 'silver',
+    sourceSaltFormula: 'AgNO3',
+    reagentFormula: 'Na2S',
+    reagentName: 'sodium sulfide',
+    reagentMolarMass: 78.04,
+    precipitateFormula: 'Ag2S',
+    precipitateColor: '#334155',
+    spectatorFormula: 'NaNO3',
+    sourceCoeff: 2,
+    reagentCoeff: 1,
+    precipCoeff: 1,
+    spectatorCoeff: 2,
+    equation: '2 AgNO3(aq) + Na2S(aq) -> Ag2S(s) + 2 NaNO3(aq)',
+    productFormulaOptions: ['Ag2S', 'NaNO3', 'AgS', 'Na2NO3'],
+    distractors: [
+      { formula: 'NaNO3', name: 'sodium nitrate', molarMass: 84.99 },
+      { formula: 'KNO3', name: 'potassium nitrate', molarMass: 101.1 },
+    ],
+    ratioLabel: '2:1 Precipitation',
+    tier: 'multi',
+  },
+];
+
+function generatePrecipitationProblem(
+  tier: PracticeTier,
+  indexInTier: number,
+  excludeEquations?: Set<string>,
+  kindOverride?: PrecipitationProblemKind
+): ChemProblem {
+  const scaffolded = tier === 'foundational';
+  const simplePool = PRECIPITATION_REACTIONS.filter((r) => r.tier === 'simple');
+  const multiPool = PRECIPITATION_REACTIONS.filter((r) => r.tier === 'multi');
+
+  let pool: PrecipitationReactionSpec[];
+  if (tier === 'foundational') {
+    pool = indexInTier === 0 ? simplePool : multiPool;
+    const unused = pool.filter((r) => !excludeEquations?.has(r.equation));
+    if (unused.length === 0) {
+      pool = PRECIPITATION_REACTIONS.filter((r) => !excludeEquations?.has(r.equation));
+    }
+  } else {
+    const unusedMulti = multiPool.filter((r) => !excludeEquations?.has(r.equation));
+    pool =
+      unusedMulti.length > 0
+        ? unusedMulti
+        : PRECIPITATION_REACTIONS.filter((r) => !excludeEquations?.has(r.equation));
+  }
+  if (pool.length === 0) {
+    pool = PRECIPITATION_REACTIONS;
+  }
+
+  const rxn = pickDistinct(pool, (r) => r.equation, excludeEquations);
+  excludeEquations?.add(rxn.equation);
+
+  const kind: PrecipitationProblemKind =
+    kindOverride ?? (indexInTier % 2 === 0 ? 'find_solid_mass' : 'find_solution_volume');
+
+  const cationM =
+    tier === 'foundational'
+      ? pickRandom([0.1, 0.15, 0.2, 0.25])
+      : pickRandom([0.08, 0.12, 0.14, 0.18, 0.22, 0.28, 0.32]);
+  const solutionVolMl =
+    tier === 'foundational'
+      ? pickRandom([200, 250, 400, 500])
+      : pickRandom([150, 175, 225, 250, 320, 450, 600]);
+  const solutionVolL = solutionVolMl / 1000;
+  const cationMDisplay = `${cationM.toFixed(3).replace(/0$/, '')} M`;
+  const volDisplay = `${solutionVolMl.toFixed(1)} mL`;
+
+  const expectedCationMoles = cationM * solutionVolL;
+  const expectedReagentMoles =
+    expectedCationMoles * (rxn.reagentCoeff / rxn.sourceCoeff);
+
+  const availableReagents: PrecipitationReagentOption[] = [
+    {
+      formula: rxn.reagentFormula,
+      name: rxn.reagentName,
+      molarMass: rxn.reagentMolarMass,
+      formsSolid: true,
+    },
+    ...rxn.distractors.map((d) => ({
+      formula: d.formula,
+      name: d.name,
+      molarMass: d.molarMass,
+      formsSolid: false,
+    })),
+  ];
+
+  // Shuffle reagent options deterministically/randomly so the precipitate isn't always first
+  for (let i = availableReagents.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [availableReagents[i], availableReagents[j]] = [
+      availableReagents[j],
+      availableReagents[i],
+    ];
+  }
+
+  // Shuffle product options
+  const productFormulaOptions = [...rxn.productFormulaOptions];
+  for (let i = productFormulaOptions.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [productFormulaOptions[i], productFormulaOptions[j]] = [
+      productFormulaOptions[j],
+      productFormulaOptions[i],
+    ];
+  }
+
+  const ratioStepExpr = `${formatStepValue(expectedCationMoles)} mol ${rxn.sourceSaltFormula} × (${rxn.reagentCoeff} mol ${rxn.reagentFormula} / ${rxn.sourceCoeff} mol ${rxn.sourceSaltFormula}) = ${formatStepValue(expectedReagentMoles)} mol ${rxn.reagentFormula}`;
+
+  if (kind === 'find_solid_mass') {
+    const expectedSolidMassG = expectedReagentMoles * rxn.reagentMolarMass;
+
+    let prompt: string;
+    if (tier === 'foundational') {
+      prompt = `A solution contains ${volDisplay} of ${cationMDisplay} ${rxn.cationName} ions (${rxn.cationFormula} from dissolved ${rxn.sourceSaltFormula}). To completely remove all ${rxn.cationFormula} ions as a solid precipitate, you add solid ${rxn.reagentName} (${rxn.reagentFormula}, molar mass = ${rxn.reagentMolarMass} g/mol). Write the balanced double replacement reaction and calculate the mass (in g) of ${rxn.reagentFormula} needed.`;
+    } else if (tier === 'regular') {
+      prompt = `You need to remove all ${rxn.cationFormula} ions from ${volDisplay} of a ${cationMDisplay} ${rxn.sourceSaltFormula} solution by precipitating them with solid ${rxn.reagentName} (${rxn.reagentFormula}, molar mass = ${rxn.reagentMolarMass} g/mol). Write the balanced double replacement reaction on your paper and calculate the mass of ${rxn.reagentFormula} required.`;
+    } else {
+      const choicesText = availableReagents
+        .map((r) => `${r.formula} (${r.molarMass} g/mol)`)
+        .join(', ');
+      prompt = `An aqueous waste sample contains ${volDisplay} of ${cationMDisplay} ${rxn.cationName} ions (${rxn.cationFormula} from ${rxn.sourceSaltFormula}). You have solid ${choicesText} available. Choose the substance that creates an insoluble solid with ${rxn.cationFormula}, write the balanced double replacement reaction on your paper, and calculate the mass of that solid needed to remove all ${rxn.cationFormula} ions.`;
+    }
+
+    return {
+      id: makeId(),
+      topic: 'precipitation',
+      topicLabel: 'Cation Removal & Precipitation',
+      focusLabel: `${rxn.ratioLabel} · Solid Mass`,
+      tier,
+      scaffolded,
+      prompt,
+      equation: rxn.equation,
+      givens: [
+        { label: `${rxn.cationFormula} Concentration`, value: cationMDisplay },
+        { label: 'Solution Volume', value: volDisplay },
+        {
+          label: tier === 'challenging' ? 'Candidate Solids' : `Solid ${rxn.reagentFormula}`,
+          value:
+            tier === 'challenging'
+              ? availableReagents.map((r) => r.formula).join(', ')
+              : `${rxn.reagentMolarMass} g/mol`,
+        },
+      ],
+      targetLabel: `Mass of ${rxn.reagentFormula}`,
+      targetUnit: 'g',
+      exactAnswer: expectedSolidMassG,
+      hints: [
+        tier === 'challenging'
+          ? `Solubility check: Nitrates (NO3^-) and Group 1 chlorides/salts stay soluble unless paired with Ag^+ or Pb^2+; ${rxn.reagentFormula} forms insoluble ${rxn.precipitateFormula}(s).`
+          : `Swap the cations and anions for the double replacement reaction: ${rxn.equation}.`,
+        `First find moles of ${rxn.cationFormula} (= moles of ${rxn.sourceSaltFormula}) using n = M × V(L), then apply the ${rxn.reagentCoeff}:${rxn.sourceCoeff} mole ratio from the balanced equation.`,
+        `Multiply moles of ${rxn.reagentFormula} by its molar mass (${rxn.reagentMolarMass} g/mol) to find grams.`,
+      ],
+      solutionSteps: [
+        {
+          title: '1. Balanced Double Replacement Reaction',
+          expression: rxn.equation,
+        },
+        {
+          title: `2. Find Moles of ${rxn.cationFormula} (${rxn.sourceSaltFormula}) to Remove`,
+          expression: `${cationMDisplay} × (${volDisplay} / 1000) = ${formatStepValue(expectedCationMoles)} mol ${rxn.sourceSaltFormula}`,
+        },
+        {
+          title: `3. Apply Mole Ratio to Find Moles of ${rxn.reagentFormula}`,
+          expression: ratioStepExpr,
+        },
+        {
+          title: `4. Calculate Mass of Solid ${rxn.reagentFormula}`,
+          expression: `${formatStepValue(expectedReagentMoles)} mol × ${rxn.reagentMolarMass} g/mol = ${formatChemNumber(expectedSolidMassG)} g`,
+        },
+      ],
+      precipitationSpec: {
+        kind: 'find_solid_mass',
+        cationFormula: rxn.cationFormula,
+        cationName: rxn.cationName,
+        sourceSaltFormula: rxn.sourceSaltFormula,
+        reagentFormula: rxn.reagentFormula,
+        reagentName: rxn.reagentName,
+        reagentMolarMass: rxn.reagentMolarMass,
+        precipitateFormula: rxn.precipitateFormula,
+        precipitateColor: rxn.precipitateColor,
+        spectatorFormula: rxn.spectatorFormula,
+        sourceCoeff: rxn.sourceCoeff,
+        reagentCoeff: rxn.reagentCoeff,
+        precipCoeff: rxn.precipCoeff,
+        spectatorCoeff: rxn.spectatorCoeff,
+        productFormulaOptions,
+        availableReagents,
+        cationM,
+        solutionVolMl,
+        solutionVolL,
+        expectedCationMoles,
+        expectedReagentMoles,
+        expectedSolidMassG,
+      },
+      finalFormatted: `${formatChemNumber(expectedSolidMassG)} g`,
+      reagentsUsed: [],
+    };
+  }
+
+  // find_solution_volume
+  const reagentMolarity =
+    tier === 'foundational'
+      ? pickRandom([0.2, 0.25, 0.4, 0.5])
+      : pickRandom([0.15, 0.22, 0.3, 0.35, 0.45, 0.6]);
+  const reagentMDisplay = `${reagentMolarity.toFixed(3).replace(/0$/, '')} M`;
+  const expectedReagentL = expectedReagentMoles / reagentMolarity;
+  const expectedReagentMl = expectedReagentL * 1000;
+
+  const availableSolutions = availableReagents.map((r) => ({
+    ...r,
+    molarity: reagentMolarity,
+  }));
+
+  let prompt: string;
+  if (tier === 'foundational') {
+    prompt = `A solution contains ${volDisplay} of ${cationMDisplay} ${rxn.cationName} ions (${rxn.cationFormula} from dissolved ${rxn.sourceSaltFormula}). You want to remove all ${rxn.cationFormula} ions by reacting them with a ${reagentMDisplay} ${rxn.reagentName} (${rxn.reagentFormula}) solution to form a solid precipitate. Write the balanced double replacement reaction and calculate the volume (in mL) of ${rxn.reagentFormula} solution needed.`;
+  } else if (tier === 'regular') {
+    prompt = `A chemist wants to remove all ${rxn.cationFormula} ions from ${volDisplay} of a ${cationMDisplay} ${rxn.sourceSaltFormula} solution using a ${reagentMDisplay} ${rxn.reagentName} (${rxn.reagentFormula}) solution. Write the balanced double replacement reaction on your paper and calculate the volume of ${rxn.reagentFormula} solution needed.`;
+  } else {
+    const choicesText = availableSolutions.map((r) => r.formula).join(', ');
+    prompt = `An industrial tank holds ${volDisplay} of ${cationMDisplay} ${rxn.cationName} ions (${rxn.cationFormula} from ${rxn.sourceSaltFormula}). On the reagent shelf you have ${reagentMDisplay} aqueous solutions of ${choicesText}. Identify the reagent that creates an insoluble solid with ${rxn.cationFormula}, write the balanced double replacement reaction on your paper, and calculate the volume of that solution required to completely remove the ${rxn.cationFormula} ions.`;
+  }
+
+  return {
+    id: makeId(),
+    topic: 'precipitation',
+    topicLabel: 'Cation Removal & Precipitation',
+    focusLabel: `${rxn.ratioLabel} · Solution Volume`,
+    tier,
+    scaffolded,
+    prompt,
+    equation: rxn.equation,
+    givens: [
+      { label: `${rxn.cationFormula} Concentration`, value: cationMDisplay },
+      { label: 'Solution Volume', value: volDisplay },
+      {
+        label: tier === 'challenging' ? 'Candidate Solutions' : `${rxn.reagentFormula} Solution`,
+        value:
+          tier === 'challenging'
+            ? `${reagentMDisplay} (${availableSolutions.map((r) => r.formula).join(', ')})`
+            : reagentMDisplay,
+      },
+    ],
+    targetLabel: `Volume of ${rxn.reagentFormula} solution`,
+    targetUnit: 'mL',
+    exactAnswer: expectedReagentMl,
+    hints: [
+      tier === 'challenging'
+        ? `Solubility check: Choose the anion that forms a solid precipitate with ${rxn.cationFormula} — ${rxn.reagentFormula} forms ${rxn.precipitateFormula}(s).`
+        : `Swap the ions and balance the double replacement equation: ${rxn.equation}.`,
+      `Find moles of ${rxn.cationFormula} (= M × V in L), then use the ${rxn.reagentCoeff}:${rxn.sourceCoeff} mole ratio to find moles of ${rxn.reagentFormula}.`,
+      `Use V = n / M with ${reagentMDisplay} to get liters of ${rxn.reagentFormula}, then multiply by 1000 to convert to mL.`,
+    ],
+    solutionSteps: [
+      {
+        title: '1. Balanced Double Replacement Reaction',
+        expression: rxn.equation,
+      },
+      {
+        title: `2. Find Moles of ${rxn.cationFormula} (${rxn.sourceSaltFormula}) to Remove`,
+        expression: `${cationMDisplay} × (${volDisplay} / 1000) = ${formatStepValue(expectedCationMoles)} mol ${rxn.sourceSaltFormula}`,
+      },
+      {
+        title: `3. Apply Mole Ratio to Find Moles of ${rxn.reagentFormula}`,
+        expression: ratioStepExpr,
+      },
+      {
+        title: `4. Calculate Volume of ${rxn.reagentFormula} Solution`,
+        expression: `V = ${formatStepValue(expectedReagentMoles)} mol / ${reagentMDisplay} = ${formatStepValue(expectedReagentL)} L = ${formatChemNumber(expectedReagentMl)} mL`,
+      },
+    ],
+    precipitationSpec: {
+      kind: 'find_solution_volume',
+      cationFormula: rxn.cationFormula,
+      cationName: rxn.cationName,
+      sourceSaltFormula: rxn.sourceSaltFormula,
+      reagentFormula: rxn.reagentFormula,
+      reagentName: rxn.reagentName,
+      reagentMolarMass: rxn.reagentMolarMass,
+      reagentMolarity,
+      precipitateFormula: rxn.precipitateFormula,
+      precipitateColor: rxn.precipitateColor,
+      spectatorFormula: rxn.spectatorFormula,
+      sourceCoeff: rxn.sourceCoeff,
+      reagentCoeff: rxn.reagentCoeff,
+      precipCoeff: rxn.precipCoeff,
+      spectatorCoeff: rxn.spectatorCoeff,
+      productFormulaOptions,
+      availableReagents: availableSolutions,
+      cationM,
+      solutionVolMl,
+      solutionVolL,
+      expectedCationMoles,
+      expectedReagentMoles,
+      expectedReagentL,
+      expectedReagentMl,
+    },
+    finalFormatted: `${formatChemNumber(expectedReagentMl)} mL`,
+    reagentsUsed: [],
+  };
+}
+
 export function generatePracticeSet(
   topicFilter: TopicId,
   tier: PracticeTier,
@@ -1042,19 +1712,20 @@ export function generatePracticeSet(
   const usedSolutes = new Set<string>();
   const usedEquations = new Set<string>(previousExcludeEquations ?? []);
   const usedIonSources = new Set<string>();
-  const coreTopics: CoreTopicId[] = ['molarity', 'titration', 'ppm'];
+  const coreTopics: CoreTopicId[] = ['molarity', 'titration', 'ppm', 'precipitation'];
 
   if (topicFilter === 'all') {
-    const problems: ChemProblem[] = [
-      generateMolarityProblem(tier, 1, usedSolutes),
-      generateTitrationProblem(tier, 1, usedEquations),
-      generatePpmProblem(tier, usedIonSources),
-    ];
-    for (let i = problems.length - 1; i > 0; i--) {
+    const shuffled = [...coreTopics];
+    for (let i = shuffled.length - 1; i > 0; i--) {
       const j = Math.floor(Math.random() * (i + 1));
-      [problems[i], problems[j]] = [problems[j], problems[i]];
+      [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
     }
-    return problems;
+    return shuffled.slice(0, 3).map((t, idx) => {
+      if (t === 'molarity') return generateMolarityProblem(tier, idx, usedSolutes);
+      if (t === 'titration') return generateTitrationProblem(tier, idx, usedEquations);
+      if (t === 'ppm') return generatePpmProblem(tier, usedIonSources);
+      return generatePrecipitationProblem(tier, idx, usedEquations);
+    });
   }
 
   return Array.from({ length: 3 }, (_, idx) => {
@@ -1067,10 +1738,7 @@ export function generatePracticeSet(
     if (topicFilter === 'ppm') {
       return generatePpmProblem(tier, usedIonSources);
     }
-    const t = coreTopics[idx % coreTopics.length];
-    if (t === 'molarity') return generateMolarityProblem(tier, idx, usedSolutes);
-    if (t === 'titration') return generateTitrationProblem(tier, idx, usedEquations);
-    return generatePpmProblem(tier, usedIonSources);
+    return generatePrecipitationProblem(tier, idx, usedEquations);
   });
 }
 
@@ -1080,13 +1748,14 @@ export function generateProblem(
 ): ChemProblem {
   const tier: PracticeTier =
     progressIndex < 2 ? 'foundational' : progressIndex < 4 ? 'regular' : 'challenging';
-  const coreTopics: CoreTopicId[] = ['molarity', 'titration', 'ppm'];
+  const coreTopics: CoreTopicId[] = ['molarity', 'titration', 'ppm', 'precipitation'];
   const chosenTopic: CoreTopicId =
     topicFilter === 'all' ? pickRandom(coreTopics) : topicFilter;
 
   if (chosenTopic === 'molarity') return generateMolarityProblem(tier, progressIndex % 3);
   if (chosenTopic === 'titration') return generateTitrationProblem(tier, progressIndex % 3);
-  return generatePpmProblem(tier);
+  if (chosenTopic === 'ppm') return generatePpmProblem(tier);
+  return generatePrecipitationProblem(tier, progressIndex % 3);
 }
 
 export function generateQuizSet(
@@ -1094,7 +1763,7 @@ export function generateQuizSet(
   topicFilter: TopicId
 ): ChemProblem[] {
   const problems: ChemProblem[] = [];
-  const coreTopics: CoreTopicId[] = ['molarity', 'titration', 'ppm'];
+  const coreTopics: CoreTopicId[] = ['molarity', 'titration', 'ppm', 'precipitation'];
   const usedEquations = new Set<string>();
   const usedSolutes = new Set<string>();
   const usedIonSources = new Set<string>();
@@ -1117,8 +1786,10 @@ export function generateQuizSet(
       problems.push(generateMolarityProblem(tier, indexInTier, usedSolutes));
     } else if (topic === 'titration') {
       problems.push(generateTitrationProblem(tier, indexInTier, usedEquations));
-    } else {
+    } else if (topic === 'ppm') {
       problems.push(generatePpmProblem(tier, usedIonSources));
+    } else {
+      problems.push(generatePrecipitationProblem(tier, indexInTier, usedEquations));
     }
   }
 

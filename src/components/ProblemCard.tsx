@@ -20,6 +20,8 @@ import { MolarityWorkspace } from './MolarityWorkspace';
 import { PpmApparatus } from './PpmApparatus';
 import { PpmWorkedSteps } from './PpmWorkedSteps';
 import { PpmWorkspace } from './PpmWorkspace';
+import { PrecipitationApparatus } from './PrecipitationApparatus';
+import { PrecipitationWorkspace } from './PrecipitationWorkspace';
 import { TitrationApparatus } from './TitrationApparatus';
 import { TitrationWorkspace } from './TitrationWorkspace';
 
@@ -46,6 +48,7 @@ export const ProblemCard: React.FC<ProblemCardProps> = ({
   onNextProblem,
 }) => {
   const showUnitScaffolding = problem.scaffolded || hideWorkSpace;
+  const showWorkArea = !hideWorkSpace && problem.tier === 'foundational';
 
   const [workState, setWorkState] = useState<TopicWorkState>(() =>
     createInitialWorkState(problem)
@@ -90,7 +93,7 @@ export const ProblemCard: React.FC<ProblemCardProps> = ({
     let workFeedback: string | undefined;
     let workSummary: string | undefined;
 
-    if (!hideWorkSpace) {
+    if (showWorkArea) {
       const workEval = evaluateTopicWork(problem, workState);
       if (!workEval.isComplete || workEval.validationError) {
         setInputError(
@@ -159,12 +162,14 @@ export const ProblemCard: React.FC<ProblemCardProps> = ({
     if (submission.isCorrect) {
       return {
         title: 'Correct',
-        detail: hideWorkSpace
+        detail: showWorkArea
+          ? 'Your steps, units, and final answer are all correct.'
+          : showUnitScaffolding
           ? 'Your final answer is within tolerance.'
-          : 'Your steps, units, and final answer are all correct.',
+          : 'Your final answer and unit are correct.',
       };
     }
-    if (!hideWorkSpace && !submission.workIsValid) {
+    if (showWorkArea && !submission.workIsValid) {
       return {
         title: 'Check Your Work',
         detail:
@@ -178,7 +183,7 @@ export const ProblemCard: React.FC<ProblemCardProps> = ({
         detail: `Your numeric value is right, but ${submission.submittedUnit} is not the correct unit for this question.`,
       };
     }
-    if (!hideWorkSpace && submission.workIsValid && !submission.numericIsValid) {
+    if (showWorkArea && submission.workIsValid && !submission.numericIsValid) {
       return {
         title: 'Check Calculation',
         detail:
@@ -245,6 +250,14 @@ export const ProblemCard: React.FC<ProblemCardProps> = ({
             scaffolded={showUnitScaffolding}
           />
         )}
+
+        {problem.topic === 'precipitation' && problem.precipitationSpec && (
+          <PrecipitationApparatus
+            spec={problem.precipitationSpec}
+            scaffolded={showUnitScaffolding}
+            isChallenging={problem.tier === 'challenging'}
+          />
+        )}
       </div>
 
       {/* Progressive hints */}
@@ -268,9 +281,11 @@ export const ProblemCard: React.FC<ProblemCardProps> = ({
 
       {/* Topic-specific work & Answer submission form */}
       <form onSubmit={handleSubmit} className="space-y-5 pt-1">
-        {hideWorkSpace ? (
+        {!showWorkArea ? (
           <div className="bg-slate-50 border border-slate-200 rounded-xl px-4 py-3 text-xs sm:text-sm text-slate-700">
-            Work this problem out step by step on your own paper, then enter your final answer below.
+            {showUnitScaffolding
+              ? 'Work this problem out step by step on your own paper, then enter your final answer below.'
+              : 'Work this problem out step by step on your own paper, then enter your final answer and unit below.'}
           </div>
         ) : (
           <>
@@ -311,6 +326,20 @@ export const ProblemCard: React.FC<ProblemCardProps> = ({
                 disabled={submission !== null}
                 onChange={(next) => {
                   setWorkState({ topic: 'ppm', data: next });
+                  if (inputError) setInputError(null);
+                }}
+              />
+            )}
+
+            {workState.topic === 'precipitation' && problem.precipitationSpec && (
+              <PrecipitationWorkspace
+                problemId={problem.id}
+                spec={problem.precipitationSpec}
+                state={workState.data}
+                scaffolded={problem.scaffolded}
+                disabled={submission !== null}
+                onChange={(next) => {
+                  setWorkState({ topic: 'precipitation', data: next });
                   if (inputError) setInputError(null);
                 }}
               />

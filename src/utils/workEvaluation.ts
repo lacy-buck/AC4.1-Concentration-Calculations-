@@ -5,6 +5,8 @@ import {
   MolarityWorkState,
   PpmWorkSpec,
   PpmWorkState,
+  PrecipitationWorkSpec,
+  PrecipitationWorkState,
   TitrationWorkSpec,
   TitrationWorkState,
   TopicWorkState,
@@ -188,6 +190,103 @@ export function createEmptyPpmState(
   };
 }
 
+export function getExpectedPrecipitationUnits(spec: PrecipitationWorkSpec): {
+  cationMUnit: string;
+  solutionVolUnit: string;
+  cationMolesUnit: string;
+  ratioCationMolesUnit: string;
+  ratioTopUnit: string;
+  ratioBottomUnit: string;
+  reagentMolesUnit: string;
+  calcTopUnit: string;
+  calcBottomUnit: string;
+  reagentVolUnit: string;
+} {
+  const S = spec.sourceSaltFormula;
+  const R = spec.reagentFormula;
+  return {
+    cationMUnit: 'M',
+    solutionVolUnit: 'L',
+    cationMolesUnit: `mol ${S}`,
+    ratioCationMolesUnit: `mol ${S}`,
+    ratioTopUnit: `mol ${R}`,
+    ratioBottomUnit: `mol ${S}`,
+    reagentMolesUnit: `mol ${R}`,
+    calcTopUnit: `mol ${R}`,
+    calcBottomUnit: spec.kind === 'find_solid_mass' ? 'g/mol' : 'M',
+    reagentVolUnit: `L ${R}`,
+  };
+}
+
+export function createEmptyPrecipitationState(
+  spec: PrecipitationWorkSpec,
+  scaffolded: boolean
+): PrecipitationWorkState {
+  if (scaffolded) {
+    const u = getExpectedPrecipitationUnits(spec);
+    return {
+      eqSourceCoeff: '',
+      eqReagentCoeff: '',
+      eqProd1Coeff: '',
+      eqProd1Formula: '',
+      eqProd1State: '(s)',
+      eqProd2Coeff: '',
+      eqProd2Formula: '',
+      eqProd2State: '(aq)',
+      cationM: '',
+      cationMUnit: u.cationMUnit,
+      solutionVolL: '',
+      solutionVolUnit: u.solutionVolUnit,
+      cationMoles: '',
+      cationMolesUnit: u.cationMolesUnit,
+      ratioCationMoles: '',
+      ratioCationMolesUnit: u.ratioCationMolesUnit,
+      ratioReagentCoeff: '',
+      ratioTopUnit: u.ratioTopUnit,
+      ratioSourceCoeff: '',
+      ratioBottomUnit: u.ratioBottomUnit,
+      reagentMoles: '',
+      reagentMolesUnit: u.reagentMolesUnit,
+      calcTop: '',
+      calcTopUnit: u.calcTopUnit,
+      calcBottom: '',
+      calcBottomUnit: u.calcBottomUnit,
+      reagentVolL: '',
+      reagentVolUnit: u.reagentVolUnit,
+    };
+  }
+  return {
+    eqSourceCoeff: '',
+    eqReagentCoeff: '',
+    eqProd1Coeff: '',
+    eqProd1Formula: '',
+    eqProd1State: '',
+    eqProd2Coeff: '',
+    eqProd2Formula: '',
+    eqProd2State: '',
+    cationM: '',
+    cationMUnit: '',
+    solutionVolL: '',
+    solutionVolUnit: '',
+    cationMoles: '',
+    cationMolesUnit: '',
+    ratioCationMoles: '',
+    ratioCationMolesUnit: '',
+    ratioReagentCoeff: '',
+    ratioTopUnit: '',
+    ratioSourceCoeff: '',
+    ratioBottomUnit: '',
+    reagentMoles: '',
+    reagentMolesUnit: '',
+    calcTop: '',
+    calcTopUnit: '',
+    calcBottom: '',
+    calcBottomUnit: '',
+    reagentVolL: '',
+    reagentVolUnit: '',
+  };
+}
+
 export function createInitialWorkState(problem: ChemProblem): TopicWorkState {
   if (problem.topic === 'molarity' && problem.molaritySpec) {
     return {
@@ -199,6 +298,12 @@ export function createInitialWorkState(problem: ChemProblem): TopicWorkState {
     return {
       topic: 'titration',
       data: createEmptyTitrationState(problem.titrationSpec, problem.scaffolded),
+    };
+  }
+  if (problem.topic === 'precipitation' && problem.precipitationSpec) {
+    return {
+      topic: 'precipitation',
+      data: createEmptyPrecipitationState(problem.precipitationSpec, problem.scaffolded),
     };
   }
   if (problem.topic === 'ppm' && problem.ppmSpec) {
@@ -821,6 +926,255 @@ function formatNetUnits(
   return `${numStr} / ${denParts.join(' · ')}`;
 }
 
+export function isPrecipitationWorkFilled(
+  state: PrecipitationWorkState,
+  spec: PrecipitationWorkSpec,
+  scaffolded: boolean
+): boolean {
+  const eqFilled =
+    isPositiveNum(state.eqSourceCoeff) !== null &&
+    isPositiveNum(state.eqReagentCoeff) !== null &&
+    isPositiveNum(state.eqProd1Coeff) !== null &&
+    state.eqProd1Formula !== '' &&
+    state.eqProd1State !== '' &&
+    isPositiveNum(state.eqProd2Coeff) !== null &&
+    state.eqProd2Formula !== '' &&
+    state.eqProd2State !== '';
+  if (!eqFilled) return false;
+
+  const baseNumbersFilled =
+    isPositiveNum(state.cationM) !== null &&
+    isPositiveNum(state.solutionVolL) !== null &&
+    isPositiveNum(state.cationMoles) !== null &&
+    isPositiveNum(state.ratioCationMoles) !== null &&
+    isPositiveNum(state.ratioReagentCoeff) !== null &&
+    isPositiveNum(state.ratioSourceCoeff) !== null &&
+    isPositiveNum(state.reagentMoles) !== null &&
+    isPositiveNum(state.calcTop) !== null &&
+    isPositiveNum(state.calcBottom) !== null;
+  if (!baseNumbersFilled) return false;
+
+  if (spec.kind === 'find_solution_volume' && isPositiveNum(state.reagentVolL) === null) {
+    return false;
+  }
+
+  if (scaffolded) return true;
+  const unitsOk =
+    state.cationMUnit !== '' &&
+    state.solutionVolUnit !== '' &&
+    state.cationMolesUnit !== '' &&
+    state.ratioCationMolesUnit !== '' &&
+    state.ratioTopUnit !== '' &&
+    state.ratioBottomUnit !== '' &&
+    state.reagentMolesUnit !== '' &&
+    state.calcTopUnit !== '' &&
+    state.calcBottomUnit !== '';
+  if (!unitsOk) return false;
+  if (spec.kind === 'find_solution_volume' && state.reagentVolUnit === '') {
+    return false;
+  }
+  return true;
+}
+
+export function evaluatePrecipitationWork(
+  state: PrecipitationWorkState,
+  spec: PrecipitationWorkSpec,
+  scaffolded: boolean
+): WorkEvaluationResult {
+  const eqS = parseNumericInput(state.eqSourceCoeff);
+  const eqR = parseNumericInput(state.eqReagentCoeff);
+  const eqP1 = parseNumericInput(state.eqProd1Coeff);
+  const eqP2 = parseNumericInput(state.eqProd2Coeff);
+
+  if (
+    eqS === null ||
+    eqS <= 0 ||
+    eqR === null ||
+    eqR <= 0 ||
+    eqP1 === null ||
+    eqP1 <= 0 ||
+    eqP2 === null ||
+    eqP2 <= 0 ||
+    !state.eqProd1Formula ||
+    !state.eqProd1State ||
+    !state.eqProd2Formula ||
+    !state.eqProd2State
+  ) {
+    return {
+      isComplete: false,
+      validationError:
+        'Complete and balance the double replacement equation first (coefficients, product formulas, and states).',
+      isValid: false,
+    };
+  }
+
+  const cationM = parseNumericInput(state.cationM);
+  const solutionVolL = parseNumericInput(state.solutionVolL);
+  const cationMoles = parseNumericInput(state.cationMoles);
+  const ratioCationMoles = parseNumericInput(state.ratioCationMoles);
+  const ratioR = parseNumericInput(state.ratioReagentCoeff);
+  const ratioS = parseNumericInput(state.ratioSourceCoeff);
+  const reagentMoles = parseNumericInput(state.reagentMoles);
+  const calcTop = parseNumericInput(state.calcTop);
+  const calcBottom = parseNumericInput(state.calcBottom);
+  const reagentVolL =
+    spec.kind === 'find_solution_volume' ? parseNumericInput(state.reagentVolL) : 1;
+
+  const allVals = [
+    cationM,
+    solutionVolL,
+    cationMoles,
+    ratioCationMoles,
+    ratioR,
+    ratioS,
+    reagentMoles,
+    calcTop,
+    calcBottom,
+    reagentVolL,
+  ];
+  if (allVals.some((v) => v === null || v <= 0)) {
+    return {
+      isComplete: false,
+      validationError: 'Complete all three calculation steps before checking.',
+      isValid: false,
+    };
+  }
+
+  if (
+    !scaffolded &&
+    (!state.cationMUnit ||
+      !state.solutionVolUnit ||
+      !state.cationMolesUnit ||
+      !state.ratioCationMolesUnit ||
+      !state.ratioTopUnit ||
+      !state.ratioBottomUnit ||
+      !state.reagentMolesUnit ||
+      !state.calcTopUnit ||
+      !state.calcBottomUnit ||
+      (spec.kind === 'find_solution_volume' && !state.reagentVolUnit))
+  ) {
+    return {
+      isComplete: false,
+      validationError: 'Select units and formulas for every work step before checking.',
+      isValid: false,
+    };
+  }
+
+  const prod1IsPrecip =
+    state.eqProd1Formula === spec.precipitateFormula &&
+    state.eqProd1State === '(s)' &&
+    Math.abs(eqP1 - spec.precipCoeff) < 0.01 &&
+    state.eqProd2Formula === spec.spectatorFormula &&
+    state.eqProd2State === '(aq)' &&
+    Math.abs(eqP2 - spec.spectatorCoeff) < 0.01;
+
+  const prod2IsPrecip =
+    state.eqProd2Formula === spec.precipitateFormula &&
+    state.eqProd2State === '(s)' &&
+    Math.abs(eqP2 - spec.precipCoeff) < 0.01 &&
+    state.eqProd1Formula === spec.spectatorFormula &&
+    state.eqProd1State === '(aq)' &&
+    Math.abs(eqP1 - spec.spectatorCoeff) < 0.01;
+
+  const reactantsOk =
+    Math.abs(eqS - spec.sourceCoeff) < 0.01 &&
+    Math.abs(eqR - spec.reagentCoeff) < 0.01;
+
+  if (!reactantsOk || (!prod1IsPrecip && !prod2IsPrecip)) {
+    return {
+      isComplete: true,
+      validationError: null,
+      isValid: false,
+      feedbackDetail: `Check your balanced double replacement equation: ${spec.precipitateFormula} forms as the solid (s) and ${spec.spectatorFormula} stays aqueous (aq), balanced with ${spec.sourceCoeff} : ${spec.reagentCoeff} : ${spec.precipCoeff} : ${spec.spectatorCoeff}.`,
+    };
+  }
+
+  const expectedUnits = getExpectedPrecipitationUnits(spec);
+
+  const step1InputsOk =
+    evaluateNumericAnswer(cationM!, spec.cationM).isCorrect &&
+    evaluateNumericAnswer(solutionVolL!, spec.solutionVolL).isCorrect &&
+    evaluateNumericAnswer(cationMoles!, spec.expectedCationMoles).isCorrect;
+  const step1UnitsOk =
+    scaffolded ||
+    (state.cationMUnit === expectedUnits.cationMUnit &&
+      state.solutionVolUnit === expectedUnits.solutionVolUnit &&
+      state.cationMolesUnit === expectedUnits.cationMolesUnit);
+
+  if (!step1InputsOk || !step1UnitsOk) {
+    return {
+      isComplete: true,
+      validationError: null,
+      isValid: false,
+      feedbackDetail: `Check Step 1: convert ${spec.solutionVolMl} mL to L and multiply by ${spec.cationM} M to find moles of ${spec.cationFormula}.`,
+    };
+  }
+
+  const step2Ok =
+    evaluateNumericAnswer(ratioCationMoles!, spec.expectedCationMoles).isCorrect &&
+    evaluateNumericAnswer(ratioR! / ratioS!, spec.reagentCoeff / spec.sourceCoeff)
+      .isCorrect &&
+    evaluateNumericAnswer(reagentMoles!, spec.expectedReagentMoles).isCorrect;
+  const step2UnitsOk =
+    scaffolded ||
+    (state.ratioCationMolesUnit === expectedUnits.ratioCationMolesUnit &&
+      state.ratioTopUnit === expectedUnits.ratioTopUnit &&
+      state.ratioBottomUnit === expectedUnits.ratioBottomUnit &&
+      state.reagentMolesUnit === expectedUnits.reagentMolesUnit);
+
+  if (!step2Ok || !step2UnitsOk) {
+    return {
+      isComplete: true,
+      validationError: null,
+      isValid: false,
+      feedbackDetail: `Check Step 2: apply the balanced mole ratio (${spec.reagentCoeff} mol ${spec.reagentFormula} / ${spec.sourceCoeff} mol ${spec.sourceSaltFormula}).`,
+    };
+  }
+
+  if (spec.kind === 'find_solid_mass') {
+    const step3Ok =
+      evaluateNumericAnswer(calcTop!, spec.expectedReagentMoles).isCorrect &&
+      evaluateNumericAnswer(calcBottom!, spec.reagentMolarMass).isCorrect;
+    const step3UnitsOk =
+      scaffolded ||
+      (state.calcTopUnit === expectedUnits.calcTopUnit &&
+        state.calcBottomUnit === expectedUnits.calcBottomUnit);
+
+    if (!step3Ok || !step3UnitsOk) {
+      return {
+        isComplete: true,
+        validationError: null,
+        isValid: false,
+        feedbackDetail: `Check Step 3: multiply moles of ${spec.reagentFormula} by its molar mass (${spec.reagentMolarMass} g/mol) to find grams.`,
+      };
+    }
+    return { isComplete: true, validationError: null, isValid: true };
+  }
+
+  const step3Ok =
+    evaluateNumericAnswer(calcTop!, spec.expectedReagentMoles).isCorrect &&
+    typeof spec.reagentMolarity === 'number' &&
+    evaluateNumericAnswer(calcBottom!, spec.reagentMolarity).isCorrect &&
+    typeof spec.expectedReagentL === 'number' &&
+    evaluateNumericAnswer(reagentVolL!, spec.expectedReagentL).isCorrect;
+  const step3UnitsOk =
+    scaffolded ||
+    (state.calcTopUnit === expectedUnits.calcTopUnit &&
+      state.calcBottomUnit === expectedUnits.calcBottomUnit &&
+      state.reagentVolUnit === expectedUnits.reagentVolUnit);
+
+  if (!step3Ok || !step3UnitsOk) {
+    return {
+      isComplete: true,
+      validationError: null,
+      isValid: false,
+      feedbackDetail: `Check Step 3: divide moles of ${spec.reagentFormula} by ${spec.reagentMolarity} M to get liters (L), then convert to mL below.`,
+    };
+  }
+
+  return { isComplete: true, validationError: null, isValid: true };
+}
+
 export function isTopicWorkFilled(
   problem: ChemProblem,
   work: TopicWorkState
@@ -830,6 +1184,13 @@ export function isTopicWorkFilled(
   }
   if (work.topic === 'titration') {
     return isTitrationWorkFilled(work.data, problem.scaffolded);
+  }
+  if (work.topic === 'precipitation' && problem.precipitationSpec) {
+    return isPrecipitationWorkFilled(
+      work.data,
+      problem.precipitationSpec,
+      problem.scaffolded
+    );
   }
   if (work.topic === 'ppm' && problem.ppmSpec) {
     return isPpmWorkFilled(work.data, problem.ppmSpec);
@@ -846,6 +1207,13 @@ export function evaluateTopicWork(
   }
   if (work.topic === 'titration' && problem.titrationSpec) {
     return evaluateTitrationWork(work.data, problem.titrationSpec, problem.scaffolded);
+  }
+  if (work.topic === 'precipitation' && problem.precipitationSpec) {
+    return evaluatePrecipitationWork(
+      work.data,
+      problem.precipitationSpec,
+      problem.scaffolded
+    );
   }
   if (work.topic === 'ppm' && problem.ppmSpec) {
     return evaluatePpmWork(work.data, problem.ppmSpec, problem.exactAnswer);
@@ -883,6 +1251,19 @@ export function formatWorkSummary(
     const U = s.unknownFormula;
     const setupPart = `Knowns: ${s.acidFormula} (${d.setupAcidVol} mL, ${d.setupAcidM} M) & ${s.baseFormula} (${d.setupBaseVol} mL, ${d.setupBaseM} M)`;
     return `${setupPart}  |  1) ${d.knownM} ${d.knownMUnit || 'M'} × ${d.knownVolL} ${d.knownVolUnit || 'L'} = ${d.knownMoles} ${d.knownMolesUnit || `mol ${K}`}  |  2) ${d.ratioKnownMoles} ${d.ratioKnownMolesUnit || `mol ${K}`} × (${d.ratioUnknownCoeff} ${d.ratioTopUnit || `mol ${U}`} / ${d.ratioKnownCoeff} ${d.ratioBottomUnit || `mol ${K}`}) = ${d.unknownMoles} ${d.unknownMolesUnit || `mol ${U}`}  |  3) ${d.calcUnknownMoles} ${d.calcUnknownMolesUnit || `mol ${U}`} / ${d.unknownVolL} ${d.unknownVolUnit || `L ${U}`}`;
+  }
+
+  if (work.topic === 'precipitation' && problem.precipitationSpec) {
+    const d = work.data;
+    const s = problem.precipitationSpec;
+    const eqStr = `${d.eqSourceCoeff} ${s.sourceSaltFormula}(aq) + ${d.eqReagentCoeff} ${s.reagentFormula}(aq) -> ${d.eqProd1Coeff} ${d.eqProd1Formula}${d.eqProd1State} + ${d.eqProd2Coeff} ${d.eqProd2Formula}${d.eqProd2State}`;
+    const step1 = `1) ${d.cationM} M × ${d.solutionVolL} L = ${d.cationMoles} mol ${s.sourceSaltFormula}`;
+    const step2 = `2) ${d.ratioCationMoles} mol × (${d.ratioReagentCoeff}/${d.ratioSourceCoeff}) = ${d.reagentMoles} mol ${s.reagentFormula}`;
+    const step3 =
+      s.kind === 'find_solid_mass'
+        ? `3) ${d.calcTop} mol × ${d.calcBottom} g/mol`
+        : `3) ${d.calcTop} mol / ${d.calcBottom} M = ${d.reagentVolL} L`;
+    return `${eqStr}  |  ${step1}  |  ${step2}  |  ${step3}`;
   }
 
   if (work.topic === 'ppm' && problem.ppmSpec) {

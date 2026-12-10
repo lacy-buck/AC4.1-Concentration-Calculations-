@@ -27,6 +27,7 @@ const DEFAULT_STATS: PracticeStats = {
     molarity: { attempted: 0, correct: 0 },
     titration: { attempted: 0, correct: 0 },
     ppm: { attempted: 0, correct: 0 },
+    precipitation: { attempted: 0, correct: 0 },
   },
 };
 
@@ -41,7 +42,14 @@ function loadInitialStats(): PracticeStats {
       parsed.byTopic?.titration &&
       parsed.byTopic?.ppm
     ) {
-      return parsed;
+      return {
+        ...DEFAULT_STATS,
+        ...parsed,
+        byTopic: {
+          ...DEFAULT_STATS.byTopic,
+          ...parsed.byTopic,
+        },
+      };
     }
     return DEFAULT_STATS;
   } catch {
@@ -241,7 +249,7 @@ export default function App() {
 
     setStats((prev) => {
       const nextStreak = result.isCorrect ? prev.currentStreak + 1 : 0;
-      const prevTopic = prev.byTopic[topicKey];
+      const prevTopic = prev.byTopic[topicKey] ?? { attempted: 0, correct: 0 };
       return {
         totalAttempted: prev.totalAttempted + 1,
         totalCorrect: prev.totalCorrect + (result.isCorrect ? 1 : 0),

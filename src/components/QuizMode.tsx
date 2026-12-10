@@ -37,6 +37,8 @@ import { MolarityWorkspace } from './MolarityWorkspace';
 import { PpmApparatus } from './PpmApparatus';
 import { PpmWorkedSteps } from './PpmWorkedSteps';
 import { PpmWorkspace } from './PpmWorkspace';
+import { PrecipitationApparatus } from './PrecipitationApparatus';
+import { PrecipitationWorkspace } from './PrecipitationWorkspace';
 import { TitrationApparatus } from './TitrationApparatus';
 import { TitrationWorkspace } from './TitrationWorkspace';
 
@@ -54,6 +56,7 @@ const TOPIC_OPTIONS: { id: TopicId; label: string }[] = [
   { id: 'molarity', label: 'Molarity' },
   { id: 'titration', label: 'Titration' },
   { id: 'ppm', label: 'ppm' },
+  { id: 'precipitation', label: 'Cation Removal' },
   { id: 'all', label: 'All Topics' },
 ];
 
@@ -112,10 +115,10 @@ export const QuizMode: React.FC<QuizModeProps> = ({
       const unitIsValid = showUnitScaffolding || chosenUnit === prob.targetUnit;
       const answerIsValid = numericIsValid && unitIsValid;
 
-      if (paperOnly) {
+      if (paperOnly || prob.tier !== 'foundational') {
         return {
           problem: prob,
-          userInput: raw,
+          userInput: `${raw} ${chosenUnit}`.trim(),
           parsedValue: parsed,
           isCorrect: answerIsValid,
           answerIsValid,
@@ -245,6 +248,7 @@ export const QuizMode: React.FC<QuizModeProps> = ({
     if (ans === null) return false;
     if (quizIsPaperOnly) return true;
     if (!prob.scaffolded && !(answerUnits[idx] ?? '')) return false;
+    if (prob.tier !== 'foundational') return true;
     const work = workStates[idx];
     if (!work) return false;
     return isTopicWorkFilled(prob, work);
@@ -314,7 +318,7 @@ export const QuizMode: React.FC<QuizModeProps> = ({
           <p className="text-sm sm:text-base text-slate-600">
             {config.topic === 'all'
               ? 'Work out each mixed problem on your own paper and enter a final answer for every question before submitting.'
-              : 'Questions progress in difficulty across the quiz. Complete your work steps and final answer for every question before submitting.'}
+              : 'Questions progress from foundational to challenging. Foundational questions include guided work boxes; regular and challenging questions ask for your final answer and unit.'}
           </p>
         </div>
 
@@ -356,7 +360,7 @@ export const QuizMode: React.FC<QuizModeProps> = ({
             <label className="block text-sm font-semibold text-slate-900">
               Topic Scope
             </label>
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+            <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
               {TOPIC_OPTIONS.map((opt) => {
                 const active = config.topic === opt.id;
                 return (
@@ -439,10 +443,12 @@ export const QuizMode: React.FC<QuizModeProps> = ({
     const currentUnit = answerUnits[currentIndex] ?? '';
     const currentWork = workStates[currentIndex];
     const showUnitScaffolding = currentProblem.scaffolded || quizIsPaperOnly;
+    const showWorkForQuestion =
+      !quizIsPaperOnly && currentProblem.tier === 'foundational';
     const readyCount = questions.filter((_, idx) => isQuestionReady(idx)).length;
     const allReady = readyCount === questions.length;
     const currentWorkEval =
-      !quizIsPaperOnly && currentWork
+      showWorkForQuestion && currentWork
         ? evaluateTopicWork(currentProblem, currentWork)
         : null;
 
@@ -550,9 +556,20 @@ export const QuizMode: React.FC<QuizModeProps> = ({
             />
           )}
 
-          {quizIsPaperOnly ? (
+          {currentProblem.topic === 'precipitation' &&
+            currentProblem.precipitationSpec && (
+              <PrecipitationApparatus
+                spec={currentProblem.precipitationSpec}
+                scaffolded={showUnitScaffolding}
+                isChallenging={currentProblem.tier === 'challenging'}
+              />
+            )}
+
+          {!showWorkForQuestion ? (
             <div className="bg-slate-50 border border-slate-200 rounded-xl px-4 py-3 text-xs sm:text-sm text-slate-700">
-              Work this problem out step by step on your own paper, then enter your final answer below.
+              {showUnitScaffolding
+                ? 'Work this problem out step by step on your own paper, then enter your final answer below.'
+                : 'Work this problem out step by step on your own paper, then enter your final answer and unit below.'}
             </div>
           ) : (
             currentWork && (
@@ -594,6 +611,19 @@ export const QuizMode: React.FC<QuizModeProps> = ({
                     }
                   />
                 )}
+
+                {currentWork.topic === 'precipitation' &&
+                  currentProblem.precipitationSpec && (
+                    <PrecipitationWorkspace
+                      problemId={currentProblem.id}
+                      spec={currentProblem.precipitationSpec}
+                      state={currentWork.data}
+                      scaffolded={currentProblem.scaffolded}
+                      onChange={(next) =>
+                        handleWorkChange({ topic: 'precipitation', data: next })
+                      }
+                    />
+                  )}
               </>
             )
           )}
@@ -708,9 +738,7 @@ export const QuizMode: React.FC<QuizModeProps> = ({
                 </button>
               ) : (
                 <span className="text-xs font-medium text-slate-500 font-mono tabular-nums">
-                  {quizIsPaperOnly
-                    ? `Answer all ${questions.length} questions to submit (${readyCount}/${questions.length})`
-                    : `Complete work & answer on all ${questions.length} questions (${readyCount}/${questions.length})`}
+                  {`Complete all ${questions.length} questions to submit (${readyCount}/${questions.length})`}
                 </span>
               )}
             </div>
@@ -730,6 +758,7 @@ export const QuizMode: React.FC<QuizModeProps> = ({
     molarity: { total: 0, correct: 0 },
     titration: { total: 0, correct: 0 },
     ppm: { total: 0, correct: 0 },
+    precipitation: { total: 0, correct: 0 },
   };
   records.forEach((r) => {
     topicBreakdown[r.problem.topic].total += 1;
@@ -783,11 +812,12 @@ export const QuizMode: React.FC<QuizModeProps> = ({
         </div>
 
         {/* Topic Breakdown */}
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           {([
             { id: 'molarity', label: 'Molarity Calculations' },
             { id: 'titration', label: 'Titration Stoichiometry' },
             { id: 'ppm', label: 'Ion ppm Conversions' },
+            { id: 'precipitation', label: 'Cation Removal & Precipitation' },
           ] as { id: CoreTopicId; label: string }[]).map((item) => {
             const data = topicBreakdown[item.id];
             return (
